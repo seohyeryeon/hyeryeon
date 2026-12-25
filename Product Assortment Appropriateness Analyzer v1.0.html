@@ -1,0 +1,278 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>서혜련 상품 구성 적정성 분석기 v1.0</title>
+</head>
+<body style="margin:0;padding:8px;background:#f5f7fa">
+<div id="shr-app">
+<style>
+#shr-app{max-width:760px;margin:0 auto;padding:16px;background:#fff;color:#1f2933;font-family:-apple-system,BlinkMacSystemFont,"Malgun Gothic","Apple SD Gothic Neo",sans-serif;font-size:15px;line-height:1.6;text-align:left;border:1px solid #d9e2ec;border-radius:12px;word-break:keep-all}
+#shr-app *{box-sizing:border-box;margin:0;padding:0;letter-spacing:0}
+#shr-app .hd{background:#1f4e79;color:#fff;border-radius:8px;padding:16px}
+#shr-app .hd b{display:block;font-size:20px;color:#fff}
+#shr-app .hd span{font-size:13px;color:#dbe7f3}
+#shr-app .note{background:#f0f4f8;border-radius:8px;padding:10px 12px;margin-top:10px;font-size:13px}
+#shr-app .card{border:1px solid #cbd5e0;border-radius:10px;padding:12px;margin-top:12px}
+#shr-app .top{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px}
+#shr-app .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:8px}
+#shr-app label{display:block;font-size:13px;font-weight:700;color:#334e68}
+#shr-app input,#shr-app select{width:100%;height:38px;padding:4px 8px;border:1px solid #bcccdc;border-radius:6px;background:#fff;color:#1f2933;font-size:15px;font-weight:400}
+#shr-app button{cursor:pointer;border:1px solid #1f4e79;background:#fff;color:#1f4e79;border-radius:6px;padding:7px 12px;font-size:14px;line-height:1.4}
+#shr-app button.main{background:#1f4e79;color:#fff;font-weight:700}
+#shr-app .row{display:grid;grid-template-columns:2fr 1fr 1.4fr auto;gap:6px;margin-top:6px}
+#shr-app .sub{font-size:13px;font-weight:700;color:#334e68;margin:10px 0 0}
+#shr-app .bar{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+#shr-app h3{font-size:17px;font-weight:700;color:#1f4e79;margin:20px 0 8px;border:0;background:none}
+#shr-app .scroll{overflow-x:auto}
+#shr-app table{width:100%;border-collapse:collapse;font-size:13px;margin:0;background:#fff}
+#shr-app th,#shr-app td{border:1px solid #d9e2ec;padding:6px 8px;text-align:right;white-space:nowrap;color:#1f2933}
+#shr-app th{background:#f0f4f8;text-align:center}
+#shr-app td:first-child{text-align:left}
+#shr-app .meter{height:14px;background:#e4e7eb;border-radius:7px;overflow:hidden;margin-bottom:8px}
+#shr-app .meter i{display:block;height:100%;background:#2f80c0}
+#shr-app .err{color:#b00020;font-weight:700;margin-top:10px}
+#shr-app .warn{background:#fff4e5;color:#8a4b00;border-radius:8px;padding:8px 10px;margin-top:8px;font-size:13px;font-weight:700}
+#shr-app .warn:empty,#shr-app .msg:empty{display:none}
+#shr-app .paid{font-size:13px;margin-top:8px;color:#334e68}
+#shr-app button:disabled{opacity:.45;cursor:default}
+#shr-app .row small{grid-column:1/-1;font-size:12px;color:#627d98}
+#shr-app textarea{width:100%;height:150px;margin-top:8px;font-size:13px;color:#1f2933;background:#fff}
+#shr-app .old>*:not([data-role="old"]){opacity:.45}
+#shr-app .old>[data-role="old"]{border:2px solid #d9822b}
+#shr-app details{margin-top:12px;font-size:13px;border:1px solid #d9e2ec;border-radius:8px;padding:8px 12px}
+#shr-app summary{cursor:pointer;font-weight:700}
+#shr-app .ft{text-align:center;font-size:12px;color:#627d98;margin-top:16px}
+@media (max-width:480px){#shr-app{padding:10px}#shr-app .row{grid-template-columns:1fr 1fr}}
+</style>
+<div class="hd"><b>서혜련 상품 구성 적정성 분석기 v1.0</b><span>가격 · 용량 · 구성품을 비교해 상품별 가성비와 차이를 분석합니다 | 서혜련 제작</span></div>
+<div class="note">입력한 내용은 <b>이 분석기가 서버로 전송하거나 저장하지 않으며</b>, 계산은 사용 중인 기기에서만 이루어집니다. 결과는 입력값에 따른 <b>단순 계산 참고자료</b>이며 상품의 품질·안전성·구매 적합성을 평가하지 않습니다.</div>
+<div data-role="cards"></div>
+<div class="bar"><button type="button" data-act="add">+ 상품 추가</button><button type="button" data-act="sample">예시 넣기</button><button type="button" data-act="reset">초기화</button><button type="button" class="main" data-act="run">분석하기</button></div>
+<div class="warn msg" data-role="msg" role="status"></div>
+<noscript><div class="err">자바스크립트를 켜야 사용할 수 있습니다.</div></noscript>
+<div data-role="out" aria-live="polite"></div>
+<details><summary>계산 기준</summary>
+<p>· 숫자는 쉼표와 원·용량 단위를 함께 붙여넣어도 읽습니다(₩ 기호 포함). 외화는 원으로 환산해 입력하세요. 용량의 단위는 선택한 단위와 같아야 합니다.</p>
+<p>· 구성품 이름은 띄어쓰기와 영문 대소문자 차이만 같은 것으로 묶습니다.</p>
+<p>· 실구매가 = 판매가 + 배송비 − 할인액</p>
+<p>· 총용량 = 1개 용량 × 수량 + 추가 증정량</p>
+<p>· 단위가격 = 실구매가 ÷ 총용량 (g·ml는 100단위, 개·매·m는 1단위 기준)</p>
+<p>· 구성품 반영 단위가격 = (실구매가 − 구성품 환산가 합계) ÷ 총용량. 환산가는 이용자가 직접 정한 값이며, 필요 없는 구성품은 0원으로 두세요.</p>
+<p>· 구분: 최저 단위가격 대비 5% 이내 '비슷', 20% 이내 '다소 높음', 20% 초과 '높음'. 이 분석기가 정한 참고 기준이며 법정 기준이 아닙니다.</p>
+</details>
+<details><summary>이용안내 · 면책 · 개인정보</summary>
+<p>1. 본 분석기는 특정 상품·판매자를 추천, 광고, 비방하지 않습니다. 상품명은 이용자가 직접 입력합니다.</p>
+<p>2. 가격·용량·구성품은 수시로 바뀔 수 있습니다. 구매 전 판매처의 표시사항을 확인하세요.</p>
+<p>3. 품질, 성분, 유통기한, 보증, 반품 조건 등은 계산에 반영되지 않습니다.</p>
+<p>4. 결과를 광고나 상품 비교 게시물에 사용할 경우 사실 확인과 관련 법령 준수의 책임은 게시자에게 있습니다.</p>
+<p>5. 무료로 제공되는 참고 도구이며, 이용자의 판단과 거래 결과에 대한 책임은 이용자에게 있습니다. 다만 관련 법령상 제한할 수 없는 책임은 그러하지 않습니다.</p>
+<p>6. 이 분석기는 회원가입, 쿠키, 저장 기능을 사용하지 않습니다. 블로그 서비스와 광고에서 처리하는 정보는 해당 사업자의 개인정보처리방침을 따릅니다.</p>
+</details>
+<div class="ft">서혜련 상품 구성 적정성 분석기 v1.0<br>서혜련 제작 · © 2026 서혜련</div>
+<script>
+(function(){
+var root=document.getElementById("shr-app");
+if(!root||root.getAttribute("data-ready"))return;
+root.setAttribute("data-ready","1");
+var MAX=6,msg=root.querySelector('[data-role="msg"]'),cards=root.querySelector('[data-role="cards"]'),out=root.querySelector('[data-role="out"]'),report="";
+var UNITS={g:["무게",1,100,"100g"],kg:["무게",1000,100,"100g"],ml:["부피",1,100,"100ml"],L:["부피",1000,100,"100ml"],"개":["개수",1,1,"1개"],"매":["매수",1,1,"1매"],m:["길이",1,1,"1m"]};
+var BASE={"무게":"g","부피":"ml","개수":"개","매수":"매","길이":"m"};
+function esc(s){return String(s).replace(/[&<>"']/g,function(c){return{"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c];});}
+function fmt(n,d){return n.toLocaleString("ko-KR",{maximumFractionDigits:d===undefined?1:d});}
+function field(label,key,type,ph){return '<label>'+label+'<input data-k="'+key+'" type="text"'+(type==="number"?' inputmode="'+(key==="count"?"numeric":"decimal")+'" maxlength="20"':' maxlength="30"')+' placeholder="'+ph+'"></label>';}
+function el(card,k){return card.querySelector('[data-k="'+k+'"]');}
+function renumber(){var l=cards.children;[].forEach.call(l,function(c){c.querySelector('[data-act="delcard"]').disabled=l.length<=1;});
+var add=root.querySelector('[data-act="add"]');add.disabled=l.length>=MAX;add.textContent=add.disabled?"상품 최대 "+MAX+"개":"+ 상품 추가";for(var i=0;i<l.length;i++)l[i].querySelector(".top b").textContent="상품 "+(i+1);}
+function say(t){msg.textContent=t;}
+function clear(){out.classList.remove("old");out.innerHTML="";report="";say("");}
+function stale(){
+if(!report){out.innerHTML="";return;}
+var t=out.querySelector("textarea");if(t)t.remove();
+if(out.querySelector('[data-role="old"]'))return;
+var d=document.createElement("div");d.className="warn";d.setAttribute("data-role","old");
+d.innerHTML='입력값이 변경되었습니다. 아래는 변경 전 결과입니다. <button type="button" data-act="run">재분석하기</button>';
+out.insertBefore(d,out.firstChild);
+var c=out.querySelector('[data-act="copy"]');if(c){c.disabled=true;c.textContent="결과 복사";}
+out.classList.add("old");
+}
+function parse(raw,unit){
+var t=String(raw).replace(/\s/g,"").replace(/^[₩￦]/,""),suf="",m=t.match(/(원|kg|ml|g|l|개|매|m)$/i);
+if(m){suf=m[1];t=t.slice(0,-suf.length);}
+if(t==="")return suf?{bad:true}:{empty:true};
+if(!/^(\d+|\d{1,3}(,\d{3})+)(\.\d+)?$/.test(t))return{bad:true};
+if(suf&&suf.toLowerCase()!==String(unit).toLowerCase())return{wrong:suf};
+return{n:Number(t.replace(/,/g,""))};
+}
+function preview(){
+var first="";
+[].forEach.call(cards.children,function(c,i){
+var unit=el(c,"unit").value,g=UNITS[unit][0];if(i===0)first=g;
+function v(k){var r=parse(el(c,k).value,"원");return r.empty?0:r.n;}
+var p=v("price"),sh=v("ship"),dc=v("disc"),line=c.querySelector('[data-role="paid"]'),w=[];
+var paid=p+sh-dc;
+line.textContent=el(c,"price").value.trim()&&isFinite(paid)?"실구매가(미리보기): "+fmt(paid,0)+"원":"";
+if(el(c,"price").value.trim()&&paid<=0)w.push("실구매가가 0원 이하입니다. 할인액을 확인하세요.");
+if(g!==first)w.push("상품 1("+first+")과 단위 종류가 달라 비교할 수 없습니다.");
+var pv=0;
+c.querySelectorAll(".row").forEach(function(r){
+var q=parse(r.querySelector('[data-p="qty"]').value,"개"),a=parse(r.querySelector('[data-p="val"]').value,"원"),h=r.querySelector("small");
+var qn=q.empty?1:q.n;
+h.textContent=q.bad||q.wrong||a.bad||a.wrong?"수량·환산가의 숫자를 확인하세요.":a.n>0&&qn>0?"입력값 기준 총액 "+fmt(a.n,0)+"원 (수량 "+fmt(qn,2)+"개 기준 개당 약 "+fmt(a.n/qn)+"원)":"";
+if(a.n>0)pv+=a.n;
+});
+if(paid>0&&pv>=paid)w.push("구성품 환산가 합계가 실구매가 이상입니다. 개당 금액이 아닌 총액인지 확인하세요. 고치기 전에는 분석할 수 없습니다.");
+c.querySelector('[data-role="warn"]').textContent=w.join(" ");
+});
+}
+function addPart(card,v){
+var d=document.createElement("div");d.className="row";
+d.innerHTML='<input data-p="name" maxlength="30" placeholder="구성품명" aria-label="구성품명"><input data-p="qty" type="text" placeholder="수량" inputmode="decimal" aria-label="구성품 수량"><input data-p="val" type="text" inputmode="decimal" placeholder="환산가 총액(원)" aria-label="구성품 환산가 총액, 개당 금액 아님"><button type="button" data-act="delpart">삭제</button><small></small>';
+if(v){d.querySelector('[data-p="name"]').value=v[0];d.querySelector('[data-p="qty"]').value=v[1];d.querySelector('[data-p="val"]').value=v[2];}
+card.querySelector('[data-role="parts"]').appendChild(d);
+}
+function addCard(v){
+if(cards.children.length>=MAX)return;
+var c=document.createElement("div");c.className="card";
+var opts="";for(var u in UNITS)opts+='<option value="'+u+'">'+u+'</option>';
+c.innerHTML='<div class="top"><b></b><button type="button" data-act="delcard">상품 삭제</button></div><div class="grid">'+field("상품명","name","text","예: A세트")+field("판매가(원)","price","number","12000")+field("배송비(원)","ship","number","0")+field("할인액(원)","disc","number","0")+field("1개 용량","size","number","500")+'<label>단위<select data-k="unit">'+opts+'</select></label>'+field("수량","count","number","1")+field("추가 증정량(같은 단위)","bonus","number","0")+'</div><div class="paid" data-role="paid"></div><div class="warn" data-role="warn"></div><div class="sub">구성품 (선택) · 환산가는 총액으로 입력</div><div data-role="parts"></div><div class="bar"><button type="button" data-act="addpart">+ 구성품 추가</button></div>';
+cards.appendChild(c);
+if(v){for(var k in v)if(k!=="parts")el(c,k).value=v[k];(v.parts||[]).forEach(function(p){addPart(c,p);});}
+renumber();
+}
+function read(card,i){
+var errs=[],label="상품 "+(i+1);
+function num(k,title,def){
+var unit=el(card,"unit").value,r=parse(el(card,k).value,k==="size"||k==="bonus"?unit:k==="count"?"개":"원");
+if(r.empty)return def;
+if(r.wrong){errs.push(label+": "+title+"에 적힌 단위("+r.wrong+")가 선택한 단위와 다릅니다.");return NaN;}
+if(r.bad){errs.push(label+": "+title+(/[$€¥£]/.test(el(card,k).value)?"에는 원화 금액만 입력할 수 있습니다. 원으로 환산해 주세요.":"에는 0 이상의 숫자를 입력하세요."));return NaN;}
+return r.n;
+}
+var name=el(card,"name").value.trim()||label,unit=el(card,"unit").value,u=UNITS[unit];
+var price=num("price","판매가",0),ship=num("ship","배송비",0),disc=num("disc","할인액",0),size=num("size","1개 용량",0),count=num("count","수량",1),bonus=num("bonus","추가 증정량",0);
+var paid=price+ship-disc,total=(size*count+bonus)*u[1],parts=[],pv=0;
+if(price===0)errs.push(label+": 판매가를 입력하세요.");
+if(size===0)errs.push(label+": 1개 용량을 입력하세요.");
+if(count<=0||count%1>0)errs.push(label+": 수량은 1 이상의 정수로 입력하세요. 소수는 1개 용량에 반영하세요.");
+if(price>0&&paid<=0)errs.push(label+": 실구매가가 0원 이하입니다. 할인액을 확인하세요.");
+card.querySelectorAll(".row").forEach(function(r){
+var n=r.querySelector('[data-p="name"]').value.trim(),q=r.querySelector('[data-p="qty"]').value,v=r.querySelector('[data-p="val"]').value;
+if(!n){if(q||v)errs.push(label+": 구성품명을 입력하세요.");return;}
+var qr=parse(q,"개"),vr=parse(v,"원"),qn=qr.empty?1:qr.n,vn=vr.empty?0:vr.n;
+if(!(qn>=0)||!(vn>=0)){errs.push(label+": 구성품 수량·환산가는 0 이상의 숫자여야 합니다.");return;}
+parts.push({name:n,qty:qn,val:vn});pv+=vn;
+});
+if(paid>0&&pv>=paid)errs.push(label+": 구성품 환산가 합계가 실구매가 이상입니다. 총액을 확인하세요.");
+if(!errs.length&&!(total>0&&isFinite(total)&&isFinite(paid)))errs.push(label+": 용량과 금액을 확인하세요.");
+return{name:name,group:u[0],per:u[2],perLabel:u[3],paid:paid,total:total,parts:parts,pv:pv,unit:paid/total*u[2],adj:(paid-pv)/total*u[2],errs:errs};
+}
+function pct(v,min){return min>0?Math.round((v-min)/min*10000)/100:0;}
+function level(p){return p<0.05?"최저":p<=5?"비슷":p<=20?"다소 높음":"높음";}
+function table(head,rows){return '<div class="scroll"><table><tr>'+head.map(function(h){return"<th>"+h+"</th>";}).join("")+'</tr>'+rows.map(function(r){return"<tr>"+r.map(function(c){return"<td>"+c+"</td>";}).join("")+"</tr>";}).join("")+'</table></div>';}
+function run(){
+clear();preview();
+var list=[].map.call(cards.children,read),errs=[];
+list.forEach(function(p){errs=errs.concat(p.errs);});
+if(list.length<2)errs.push("비교하려면 상품이 2개 이상 필요합니다.");
+else if(list.some(function(p){return p.group!==list[0].group;}))errs.push("무게·부피·개수·매수·길이는 서로 비교할 수 없습니다. 같은 종류의 단위를 선택하세요.");
+if(errs.length){out.innerHTML=errs.map(function(e){return'<div class="err">'+esc(e)+"</div>";}).join("");return;}
+var hasParts=list.some(function(p){return p.pv>0;}),per=list[0].perLabel,base=BASE[list[0].group];
+var sorted=list.slice().sort(function(a,b){return a.adj-b.adj;}),min=sorted[0].adj,max=sorted[sorted.length-1].adj;
+var basis=hasParts?"구성품 반영 단위가격":"단위가격";
+var best=sorted.filter(function(p){return pct(p.adj,min)<0.05;}).map(function(p){return p.name;}).join(", ");
+var h="<h3>분석 요약</h3>";
+var sum=(pct(max,min)<0.05)?"입력값 기준 모든 상품의 "+per+"당 "+basis+"이 같은 수준입니다.":"입력값 기준 "+per+"당 "+basis+"이 가장 낮은 상품: "+best+" ("+fmt(min)+"원)";
+var info="비교 기준: "+list[0].group+" · "+per+"당 · 상품 "+list.length+"개 · 최저 단위가격 상품: "+best;
+h+='<div class="note"><b>'+esc(sum)+'</b><br>'+esc(info)+'</div>';
+report="[서혜련 상품 구성 적정성 분석기 v1.0]\n"+sum+"\n"+info+"\n";
+h+="<h3>가성비 비교 ("+per+"당, 낮은 순)</h3>";
+var rows=[];
+sorted.forEach(function(p,i){
+var diff=pct(p.adj,min);
+var row=[esc(p.name),fmt(p.paid,0)+"원",fmt(p.total,2)+base,fmt(p.unit)+"원"];
+if(hasParts)row.push(fmt(p.adj)+"원");
+row.push(diff<0.05?"-":"+"+fmt(diff)+"%",level(diff),fmt((p.adj-min)*p.total/p.per,0)+"원");
+rows.push(row);
+report+=(i+1)+". "+p.name+" / 실구매가 "+fmt(p.paid,0)+"원 / 총 "+fmt(p.total,2)+base+" / "+basis+" "+fmt(p.adj)+"원("+per+"당)\n";
+});
+var head=["상품","실구매가","총용량","단위가격"];
+if(hasParts)head.push("구성품 반영");
+head.push("최저 대비","구분","같은 양 차액");
+h+=table(head,rows);
+h+='<div class="note">같은 양 차액: 해당 상품의 총용량을 최저 단위가격으로 샀다고 가정할 때와의 금액 차이입니다.</div><h3>단위가격 그래프 (짧을수록 저렴)</h3>';
+sorted.forEach(function(p){h+="<div>"+esc(p.name)+" · "+fmt(p.adj)+'원</div><div class="meter"><i style="width:'+(max>0?p.adj/max*100:0).toFixed(1)+'%"></i></div>';});
+h+="<h3>가격·용량 차이</h3>";
+var cheap=list.slice().sort(function(a,b){return a.paid-b.paid||b.total-a.total;})[0];
+var dr=list.filter(function(p){return p!==cheap;}).map(function(p){
+var dp=p.paid-cheap.paid,dt=p.total-cheap.total,msg;
+if(dp===0&&dt===0)msg="가격·용량 동일";
+else if(dt<=0)msg="같거나 비싼데 용량은 같거나 적음";
+else if(dp===0)msg="같은 가격에 용량이 많음";
+else msg="추가분 "+per+"당 "+fmt(dp/dt*p.per)+"원";
+return[esc(p.name),"+"+fmt(dp,0)+"원",(dt>0?"+":"")+fmt(dt,2)+base,msg];
+});
+h+='<div class="note">실구매가가 가장 낮은 <b>'+esc(cheap.name)+"</b> 기준 (구성품 환산가 미반영). 단위가격 순위와 다를 수 있습니다.</div>"+table(["상품","가격 차이","용량 차이","해석 (기준: "+esc(cheap.name)+")"],dr);
+var names=[],keys=[];
+function key(n){return n.toLowerCase().replace(/\s+/g,"");}
+list.forEach(function(p){p.parts.forEach(function(x){if(keys.indexOf(key(x.name))<0){keys.push(key(x.name));names.push(x.name);}});});
+if(names.length){
+h+="<h3>구성품 비교</h3>";
+var pr=names.map(function(n,i){return[esc(n)].concat(list.map(function(p){var f=p.parts.filter(function(x){return key(x.name)===keys[i];});if(!f.length)return"없음";var q=0,v=0;f.forEach(function(x){q+=x.qty;v+=x.val;});return fmt(q,2)+"개"+(v?" ("+fmt(v,0)+"원)":"");}));});
+h+='<div class="note">수량은 모두 "개"로 표시합니다. 이름이 다르게 적힌 비슷한 구성품(예: 펌프, 펌프헤드)은 따로 표시되니 같은 물건인지 확인하세요.</div>';
+h+=table(["구성품"].concat(list.map(function(p){return esc(p.name);})),pr);
+}
+report+="가격·용량 차이 기준 상품: "+cheap.name+"\n";
+report+="※ 이용자가 입력한 값에 따른 참고용 계산이며, 품질 평가나 구매 권유가 아닙니다.";
+h+='<div class="bar"><button type="button" data-act="copy">결과 복사</button></div>';
+out.innerHTML=h;
+say("최신 입력값으로 분석을 마쳤습니다.");
+}
+function copy(btn){
+function done(){btn.textContent="복사했습니다";}
+function manual(){
+var t=out.querySelector("textarea");
+if(!t){t=document.createElement("textarea");t.readOnly=true;t.setAttribute("aria-label","복사할 결과");out.appendChild(t);}
+t.value=report;t.focus();t.select();say("");
+btn.textContent="아래 내용을 길게 눌러 복사하세요";
+}
+function fallback(){
+var t=document.createElement("textarea"),ok=false;t.value=report;t.readOnly=true;
+t.style.cssText="position:fixed;top:0;left:0;width:1px;height:1px;opacity:0";
+root.appendChild(t);t.focus({preventScroll:true});t.select();
+try{ok=document.execCommand("copy");}catch(e){}
+root.removeChild(t);btn.focus({preventScroll:true});
+if(ok)done();else manual();
+}
+if(navigator.clipboard&&window.isSecureContext)navigator.clipboard.writeText(report).then(done,fallback);else fallback();
+}
+function start(){cards.innerHTML="";clear();addCard();addCard();}
+function edited(e){if(e.target.readOnly)return;say("");preview();stale();}
+root.addEventListener("input",edited);
+root.addEventListener("change",edited);
+root.addEventListener("click",function(e){
+var b=e.target.closest("button[data-act]");if(!b)return;
+e.preventDefault();
+var a=b.getAttribute("data-act"),card=b.closest(".card");
+if(a==="run")run();
+else if(a==="copy")copy(b);
+else if(a==="add"){addCard();preview();stale();}
+else if(a==="reset"){if(confirm("입력한 내용을 모두 지울까요?")){start();say("입력 내용을 초기화했습니다.");root.scrollIntoView({behavior:"smooth",block:"start"});}}
+else if(a==="addpart"){addPart(card);stale();}
+else if(a==="delpart"){b.parentNode.remove();preview();stale();}
+else if(a==="delcard"){if(cards.children.length<=1)return;var gone=el(card,"name").value.trim()||card.querySelector(".top b").textContent;card.remove();renumber();preview();stale();say("'"+gone+"'을(를) 삭제했습니다. 비교 기준 상품이 달라질 수 있습니다.");}
+else if(a==="sample"){
+cards.innerHTML="";clear();
+addCard({name:"예시상품 A",price:12000,ship:3000,size:500,unit:"ml",count:2});
+addCard({name:"예시상품 B",price:19900,size:1,unit:"L",count:1,bonus:0.3,parts:[["펌프",1,1000]]});
+addCard({name:"예시상품 C",price:9900,ship:3000,disc:1000,size:300,unit:"ml",count:3,parts:[["펌프",1,1000],["파우치",2,500]]});
+run();
+}
+});
+start();
+})();
+</script>
+</div>
+</body>
+</html>
