@@ -1,0 +1,2595 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>별점 0.5점 펜션의 안내문</title>
+<meta name="claude:search" content="Ib와 마녀의 집 감성의 한국어 쯔꾸르풍 2.5D 공포 어드벤처. 펜션 한 층에서 관찰로 퍼즐을 풀고 지워진 후기를 되찾는다.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Gowun+Batang&display=swap">
+<style>
+html,body{margin:0;background:#07060c;height:100%}
+body{display:flex;flex-direction:column;align-items:center;justify-content:center;box-sizing:border-box;padding:env(safe-area-inset-top,0) 0 env(safe-area-inset-bottom,0)}
+canvas{display:block;width:min(100vw,calc((100vh - 32px) * 4 / 3),960px);aspect-ratio:4/3;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-tap-highlight-color:transparent}
+footer{font:14px/28px "Gowun Batang",serif;color:#a59cc0;letter-spacing:.04em}
+#live{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+</style>
+</head>
+<body>
+<canvas id="game" width="1280" height="960" aria-label="별점 0.5점 펜션 게임 화면"></canvas>
+<footer>기획 · 연출 · 제작　서혜련</footer>
+<div id="live" aria-live="polite"></div>
+<script>
+/* ================= AUDIO ================= */
+const Sound = {
+  ac: null, out: null, muted: false, noiseBuf: null,
+  start() {
+    if (this.ac) { this.ac.resume(); return; }
+    const A = window.AudioContext || window.webkitAudioContext;
+    if (!A) return;
+    const ac = this.ac = new A();
+    this.out = ac.createGain();
+    this.out.gain.value = this.muted ? 0 : 1;
+    const comp = ac.createDynamicsCompressor();
+    this.out.connect(comp).connect(ac.destination);
+    this.noiseBuf = ac.createBuffer(1, ac.sampleRate, ac.sampleRate);
+    const d = this.noiseBuf.getChannelData(0);
+    for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+    this.drone = ac.createGain(); this.drone.connect(this.out);
+    for (const f of [52, 52.7]) {
+      const o = ac.createOscillator(), g = ac.createGain();
+      o.frequency.value = f; g.gain.value = .045;
+      o.connect(g).connect(this.drone); o.start();
+    }
+  },
+  tone(f, dur, type = 'sine', vol = .1, when = 0, slide = 0) {
+    if (!this.ac) return;
+    const t = this.ac.currentTime + when, o = this.ac.createOscillator(), g = this.ac.createGain();
+    o.type = type;
+    o.frequency.setValueAtTime(f, t);
+    if (slide) o.frequency.exponentialRampToValueAtTime(Math.max(20, f + slide), t + dur);
+    g.gain.setValueAtTime(vol, t);
+    g.gain.exponentialRampToValueAtTime(.001, t + dur);
+    o.connect(g).connect(this.out); o.start(t); o.stop(t + dur);
+  },
+  noise(dur, freq, vol = .2, when = 0, q = 1, pan = 0) {
+    if (!this.ac) return;
+    const t = this.ac.currentTime + when, s = this.ac.createBufferSource(),
+      f = this.ac.createBiquadFilter(), g = this.ac.createGain();
+    s.buffer = this.noiseBuf; s.loop = true;
+    f.type = 'bandpass'; f.frequency.value = freq; f.Q.value = q;
+    g.gain.setValueAtTime(vol, t);
+    g.gain.exponentialRampToValueAtTime(.001, t + dur);
+    let end = this.out;
+    if (pan && this.ac.createStereoPanner) { end = this.ac.createStereoPanner(); end.pan.value = pan; end.connect(this.out); }
+    s.connect(f).connect(g).connect(end); s.start(t); s.stop(t + dur);
+  },
+  step(vol = .09, pan = 0, freq = 420) { this.noise(.07, freq, vol, 0, 2, pan); },
+  hush(on) { if (this.drone) this.drone.gain.setTargetAtTime(on ? 0 : 1, this.ac.currentTime, on ? .08 : 1.5); },
+  behind(pan) { this.noise(.16, 260, .7, 0, 3, pan); this.noise(.08, 700, .3, 0, 3, pan); },
+  breath(pan) { this.noise(.9, 1300, .07, 0, 1.2, pan); this.noise(1.1, 800, .06, 1.1, 1.2, pan); },
+  blip() { this.tone(520, .035, 'square', .018); },
+  get() { this.swell(196, 196, 1.4, 'triangle', .14, .02); this.swell(207.7, 207.7, 1.4, 'sine', .08, .02, .12); },
+  move() { this.tone(300, .03, 'triangle', .05); },
+  cancel() { this.tone(240, .09, 'triangle', .08, 0, -90); },
+  wrong() { this.tone(98, .35, 'sawtooth', .16); this.tone(92, .35, 'sawtooth', .16); },
+  rattle() { [0, .09, .16, .3].forEach(w => { this.noise(.05, 1800, .22, w, 5); this.noise(.07, 300, .3, w, 3); }); },
+  creak() { const f = 70 + Math.random() * 50; this.swell(f, f * 1.7, .5, 'sawtooth', .035, .2); this.noise(.45, 900 + Math.random() * 600, .05, 0, 14); },
+  groan() { this.swell(74, 49, 2.4, 'sine', .16, 1.1); this.swell(111, 70, 2.2, 'triangle', .03, 1.2, .2); },
+  /* 천천히 부풀었다 끊기는 소리 */
+  swell(f, f2, dur, type, vol, attack, when = 0) {
+    if (!this.ac) return;
+    const t = this.ac.currentTime + when, o = this.ac.createOscillator(), g = this.ac.createGain();
+    o.type = type; o.frequency.setValueAtTime(f, t); o.frequency.exponentialRampToValueAtTime(Math.max(20, f2), t + dur);
+    g.gain.setValueAtTime(.001, t); g.gain.exponentialRampToValueAtTime(vol, t + attack); g.gain.exponentialRampToValueAtTime(.001, t + dur);
+    o.connect(g).connect(this.out); o.start(t); o.stop(t + dur + .05);
+  },
+  /* 귀신이 들어올 때: 저음이 깔리고 → 어긋난 화음과 숨을 거꾸로 빨아들이는 소리 → 뚝 → 타격 */
+  arrive() {
+    if (!this.ac) return;
+    this.swell(34, 52, 3.4, 'sine', .7, 2.2);
+    [155, 164.8, 233, 247, 466].forEach((f, i) => this.swell(f, f * 1.22, 2.2, 'sawtooth', .045 + (i < 2 ? .02 : 0), 2.05));
+    const t = this.ac.currentTime, s = this.ac.createBufferSource(), fl = this.ac.createBiquadFilter(), g = this.ac.createGain();
+    s.buffer = this.noiseBuf; s.loop = true; fl.type = 'bandpass'; fl.Q.value = 3;
+    fl.frequency.setValueAtTime(180, t); fl.frequency.exponentialRampToValueAtTime(4200, t + 2.1);
+    g.gain.setValueAtTime(.001, t); g.gain.exponentialRampToValueAtTime(.55, t + 2.1); g.gain.setValueAtTime(.001, t + 2.13);
+    s.connect(fl).connect(g).connect(this.out); s.start(t); s.stop(t + 2.2);
+    [.5, 1.15, 1.55, 1.8].forEach(w => this.noise(.05, 2600, .25, w, 9));
+    this.noise(.9, 110, 1, 2.45, .8); this.swell(62, 28, 1.4, 'sine', .8, .02, 2.45);
+    [622, 659, 932].forEach(f => this.swell(f, f * .94, 1.6, 'sawtooth', .06, .02, 2.45));
+  },
+  /* 추격 중 계속 깔리는 긴장음. level 0~1 = 가까움 */
+  chaseNodes: null,
+  chaseStart() {
+    if (!this.ac || this.chaseNodes) return;
+    const ac = this.ac, mk = (type, f, dest) => { const o = ac.createOscillator(); o.type = type; o.frequency.value = f; o.connect(dest); o.start(); return o; };
+    const low = ac.createGain(), high = ac.createGain(), lp = ac.createBiquadFilter(), trem = ac.createGain(), depth = ac.createGain();
+    lp.type = 'lowpass'; lp.frequency.value = 320; low.gain.value = .001; high.gain.value = .001; trem.gain.value = .6; depth.gain.value = .4;
+    lp.connect(low).connect(this.out); trem.connect(high).connect(this.out);
+    const lfo = mk('sine', 9, depth); depth.connect(trem.gain);
+    this.chaseNodes = { low, high, lfo, oscs: [lfo, mk('sawtooth', 55, lp), mk('sawtooth', 58.3, lp), mk('sine', 1397, trem), mk('sine', 1480, trem), mk('sine', 1661, trem)] };
+  },
+  chaseLevel(v) {
+    const n = this.chaseNodes; if (!n) return;
+    const t = this.ac.currentTime;
+    n.low.gain.setTargetAtTime(.1 + v * .22, t, .2); n.high.gain.setTargetAtTime(.006 + v * v * .05, t, .2); n.lfo.frequency.setTargetAtTime(6 + v * 9, t, .2);
+  },
+  chaseStop() { const n = this.chaseNodes; if (!n) return; this.chaseNodes = null; const t = this.ac.currentTime; for (const g of [n.low, n.high]) g.gain.setTargetAtTime(.0001, t, .15); n.oscs.forEach(o => o.stop(t + 1)); },
+  static() { this.noise(.5, 2600, .12, 0, .6); this.noise(.3, 900, .1, .2, .5); this.tone(60, .5, 'sawtooth', .06); },
+  doll(kind) {
+    if (kind === 'laugh') [988, 932, 1046, 880, 830].forEach((f, i) => this.tone(f, .16, 'triangle', .08, i * .13, -90));
+    else if (kind === 'hum') [392, 370, 392, 311, 294].forEach((f, i) => this.swell(f, f * .985, .75, 'sine', .09, .2, i * .55));
+    else if (kind === 'knock') [0, .42, .84].forEach(w => this.knock(w, .4));
+    else { this.breath(.9); this.swell(180, 120, 1.6, 'sawtooth', .025, .6); }
+  },
+  drag(pan) { this.noise(.1, 130, .6, 0, 2, pan); this.noise(.3, 750, .09, .08, 3, pan); },
+  knock(when = 0, vol = .5) { this.tone(130, .14, 'sine', vol, when, -70); this.noise(.06, 700, vol * .6, when, 3); },
+  slam() { this.noise(.5, 160, .9, 0, .7); this.tone(70, .5, 'sine', .5, 0, -40); },
+  lock() { this.noise(.04, 2400, .2, 0, 6); this.noise(.06, 900, .25, .1, 4); },
+  sting() { [233, 247, 466].forEach(f => this.tone(f, 1.1, 'sawtooth', .07)); this.noise(.6, 3000, .12); },
+  heart(v = .35) { this.tone(58, .13, 'sine', v); this.tone(50, .13, 'sine', v * .7, .17); },
+  water() { for (let i = 0; i < 16; i++) this.noise(.12, 300 + Math.random() * 900, .12, i * .11, 6); },
+  ring() { for (let k = 0; k < 2; k++) for (let i = 0; i < 12; i++) this.tone(i % 2 ? 960 : 760, .045, 'square', .035, k * .8 + i * .045); },
+  note(f, when) { this.tone(f, .7, 'triangle', .09, when); this.tone(f * 2, .4, 'sine', .03, when); },
+  toggle() { this.muted = !this.muted; if (this.out) this.out.gain.value = this.muted ? 0 : 1; }
+};
+</script>
+<script>
+/* ================= ART =================
+   모든 그림은 같은 규칙: 외곽선(INK) + 윗면(밝게)/앞면(어둡게) + 바닥 그림자 */
+const INK = '#1b1018';
+const PORTRAITS = [
+  { hair: '#241610', dress: '#38405a' },
+  { hair: '#120b0c', dress: '#8a2a36', bg: '#3a3a30' },
+  { hair: '#2a1c14', dress: '#3c5a44' }
+];
+const Art = (() => {
+  let c;
+  const use = ctx => { c = ctx; };
+  const paint = (fill, line = 2.5) => {
+    if (fill) { c.fillStyle = fill; c.fill(); }
+    if (line) { c.lineWidth = line; c.strokeStyle = INK; c.lineJoin = 'round'; c.stroke(); }
+  };
+  const rect = (x, y, w, h, fill, r = 0, line = 2.5) => {
+    c.beginPath(); r ? c.roundRect(x, y, w, h, r) : c.rect(x, y, w, h); paint(fill, line);
+  };
+  const flat = (x, y, w, h, fill) => { c.fillStyle = fill; c.fillRect(x, y, w, h); };
+  const oval = (x, y, rx, ry, fill, line = 2.5) => { c.beginPath(); c.ellipse(x, y, rx, ry, 0, 0, 7); paint(fill, line); };
+  const poly = (pts, fill, line = 2.5) => {
+    c.beginPath(); pts.forEach((p, i) => i ? c.lineTo(...p) : c.moveTo(...p)); c.closePath(); paint(fill, line);
+  };
+  const path = (d, stroke, w = 2) => {
+    c.beginPath(); d(c); c.strokeStyle = stroke; c.lineWidth = w; c.lineCap = 'round'; c.stroke();
+  };
+  const shadow = (x, y, rx, ry, a = .38) => oval(x, y, rx, ry, `rgba(8,3,10,${a})`, 0);
+  /* 2.5D 상자. (x,y)=바닥 발자국 좌상단, w×d 발자국, h 높이 */
+  const box = (x, y, w, d, h, top, front, r = 4) => {
+    flat(x + 6, y + d - 6, w - 4, 12, 'rgba(8,3,10,.35)');
+    rect(x, y + d - h - 2, w, h + 2, front, r);
+    rect(x, y - h, w, d, top, r);
+    flat(x + 4, y - h + 3, w - 8, 3, 'rgba(255,240,220,.16)');
+  };
+
+  /* ---------- 인물 ----------
+     다리는 벌어지지 않는다: 앞·뒤는 제자리에서 번갈아 들리고, 옆은 무릎을 굽히며 엇갈린다. */
+  /* 벽 속의 여자: 사람보다 길고 마른 몸, 꺾인 목, 젖은 머리, 뚫린 눈, 벌어진 입 */
+  function ghost(x, y, dir, step, o = {}) {
+    const t = o.t || 0, mv = o.moving, back = dir === 3;
+    const tw = Math.floor(t / 90) % 23 === 0 ? 1 : 0;                       /* 가끔 고개가 튄다 */
+    const sw = mv ? Math.sin(step) : Math.sin(t / 900) * .25;
+    const stroke = (d, col, w) => path(d, col, w);
+    const fillp = (d, col) => { c.beginPath(); d(c); c.closePath(); c.fillStyle = col; c.fill(); };
+    const grad = (y0, y1, a, b) => { const g = c.createLinearGradient(0, y0, 0, y1); g.addColorStop(0, a); g.addColorStop(1, b); return g; };
+    c.save(); c.translate(x, y); c.scale(1.22, 1.22);
+    shadow(0, 0, 15, 5, .5);
+    /* 뒤로 늘어진 머리 */
+    fillp(k => { k.moveTo(-2, -79); k.bezierCurveTo(-18, -76, -15, -52, -19, -26); k.lineTo(-12, -34); k.lineTo(-10, -18); k.lineTo(-4, -34); k.lineTo(8, -20); k.lineTo(10, -36); k.lineTo(17, -24); k.bezierCurveTo(14, -52, 19, -76, -2, -79); }, '#08060a');
+    /* 맨발 */
+    for (const fx of [-4, 4]) stroke(k => { k.moveTo(fx, -12); k.lineTo(fx + (fx < 0 ? sw : -sw) * 2, -2); k.lineTo(fx * 1.5, -1); }, '#8b8e98', 2.2);
+    /* 찢어진 옷 */
+    fillp(k => { k.moveTo(-7, -51); k.quadraticCurveTo(0, -55, 7, -51); k.lineTo(9, -34); k.lineTo(13 + sw, -8); k.lineTo(8, -13); k.lineTo(5 + sw, -5); k.lineTo(1, -14); k.lineTo(-4 + sw, -6); k.lineTo(-7, -13); k.lineTo(-13 + sw, -7); k.lineTo(-9, -34); }, grad(-52, -6, '#c3c0bb', '#4c4648'));
+    for (const [ax, ay, bx, by] of [[-3, -44, -5, -18], [4, -40, 6, -16], [0, -30, 1, -15]]) stroke(k => { k.moveTo(ax, ay); k.quadraticCurveTo(ax + 1, (ay + by) / 2, bx, by); }, 'rgba(30,14,18,.55)', 1);
+    c.beginPath(); c.ellipse(2, -38, 3.5, 7, .3, 0, 7); c.fillStyle = 'rgba(70,14,20,.55)'; c.fill();
+    /* 길게 늘어진 팔과 긴 손가락. 쫓을 때는 앞으로 뻗는다 */
+    for (const m of [-1, 1]) {
+      const hx = m * (mv ? 17 : 12) + sw * 2 * m, hy = mv ? -36 + sw * 5 * m : -17;
+      stroke(k => { k.moveTo(m * 7, -49); k.lineTo(m * (mv ? 16 : 12), mv ? -46 : -34); k.lineTo(hx, hy); }, '#9a9ca6', 2.6);
+      for (let f = -1; f <= 2; f++) stroke(k => { k.moveTo(hx, hy); k.quadraticCurveTo(hx + f * 2.2 * m, hy + 5, hx + f * 2.6 * m + m, hy + 9 - Math.abs(f)); }, '#b4b6be', 1);
+    }
+    /* 머리: 한쪽으로 꺾여 있다 */
+    c.translate(0, -52); c.rotate((back ? 0 : .2) + tw * -.45); c.translate(0, -13);
+    if (back) { fillp(k => { k.moveTo(0, -15); k.bezierCurveTo(-15, -13, -13, 10, -12, 26); k.lineTo(-5, 18); k.lineTo(0, 30); k.lineTo(5, 18); k.lineTo(12, 26); k.bezierCurveTo(13, 10, 15, -13, 0, -15); }, '#0a080d'); stroke(k => { k.moveTo(-6, -11); k.quadraticCurveTo(-10, 0, -8, 14); }, 'rgba(180,190,220,.18)', 1.2); c.restore(); return; }
+    const face = k => { k.moveTo(0, -13); k.bezierCurveTo(9, -13, 10.5, -3, 8.5, 3); k.quadraticCurveTo(6, 14, 0, 16); k.quadraticCurveTo(-6, 14, -8.5, 3); k.bezierCurveTo(-10.5, -3, -9, -13, 0, -13); };
+    fillp(face, grad(-13, 16, '#e2e2de', '#83848f'));
+    for (const m of [-1, 1]) {
+      c.beginPath(); c.ellipse(m * 4.1, -2.5, 3.5, 3.1, m * .35, 0, 7); c.fillStyle = 'rgba(70,40,62,.55)'; c.fill();
+      c.beginPath(); c.ellipse(m * 4, -2.3, 2.6, 2.3, m * .35, 0, 7); c.fillStyle = '#030104'; c.fill();
+      c.beginPath(); c.arc(m * 4 - m * .5, -2.2, .65, 0, 7); c.fillStyle = m < 0 ? '#ff5a4a' : '#f4f0ea'; c.fill();
+      stroke(k => { k.moveTo(m * 4, -.5); k.quadraticCurveTo(m * 4.8, 4, m * 4.2, m < 0 ? 11 : 8); }, 'rgba(8,2,8,.85)', 1.1);
+      stroke(k => { k.moveTo(m * 8.5, -4); k.lineTo(m * 6, 1); k.lineTo(m * 7, 5); }, 'rgba(70,60,90,.6)', .45);
+    }
+    stroke(k => { k.moveTo(-1, 2); k.lineTo(-1.4, 4); k.moveTo(1, 2); k.lineTo(1.4, 4); }, '#4a3a48', .8);
+    /* 찢어진 입 */
+    const open = 4.6 + (mv ? Math.abs(sw) * 1.8 : 0) + tw * 2;
+    fillp(k => { k.moveTo(-4.2, 6.2); k.quadraticCurveTo(0, 5, 4.2, 6.2); k.quadraticCurveTo(3, 6.5 + open * 1.5, 0, 7 + open * 1.45); k.quadraticCurveTo(-3, 6.5 + open * 1.5, -4.2, 6.2); }, '#0b0005');
+    for (let i = -2; i <= 2; i++) fillp(k => { k.moveTo(i * 1.4 - .5, 6.1); k.lineTo(i * 1.4, 7.6 + (i % 2 ? .6 : 0)); k.lineTo(i * 1.4 + .5, 6.1); }, '#cfc8b4');
+    stroke(k => { k.moveTo(-4.2, 6.2); k.lineTo(-6.6, 4.6); k.moveTo(4.2, 6.2); k.lineTo(6.8, 4.4); }, 'rgba(90,16,24,.9)', .7);
+    stroke(k => { k.moveTo(1, 7 + open * 1.4); k.lineTo(1.4, 13 + open * 1.4); }, 'rgba(60,6,14,.85)', .9);
+    /* 얼굴을 가로지르는 젖은 머리 */
+    fillp(k => { k.moveTo(0, -16); k.bezierCurveTo(-14, -16, -13, 4, -12, 22); k.lineTo(-8.5, 10); k.bezierCurveTo(-8, -4, -6, -10, 1, -12); k.bezierCurveTo(7, -9, 9, -2, 9, 14); k.lineTo(12.5, 24); k.bezierCurveTo(13, 4, 14, -16, 0, -16); }, '#09070c');
+    for (const [ax, bx, len, w] of [[-4, -7, 27, .7], [-1, -2.2, 9, .5], [2, 7.5, 24, 1.1], [5, 6, 18, .6], [-6, -9.5, 30, 1]]) stroke(k => { k.moveTo(ax, -12); k.bezierCurveTo(ax - 1, -2, bx + 2, len * .4, bx + sw, len - 8); }, '#0a080d', w);
+    stroke(k => { k.moveTo(-7, -11); k.quadraticCurveTo(-1, -15.5, 7, -12); }, 'rgba(180,190,220,.25)', 1.2);
+    c.restore();
+  }
+  function limb(pts, col, w) {
+    const d = k => { k.moveTo(...pts[0]); k.quadraticCurveTo(...pts[1], ...pts[2]); };
+    path(d, INK, w + 3); path(d, col, w);
+  }
+  function person(x, y, dir, step, o = {}) {
+    if (o.kind === 'girl') return ghost(x, y, dir, step, o);
+    const girl = false;
+    const skin = girl ? '#c9ccd4' : '#f4ccac', hair = girl ? '#0d0b12' : '#5a3226',
+      top = girl ? '#dcd8d0' : '#c4685a', skirt = girl ? '#dcd8d0' : '#33405e', leg = girl ? '#b9bcc6' : '#eec3a3', shoe = girl ? '#b9bcc6' : '#3a2420';
+    const s = o.moving ? Math.sin(step) : 0, co = o.moving ? Math.cos(step) : 0;
+    const bob = o.moving ? -Math.abs(co) * 1.4 : Math.sin((o.t || 0) / 600) * .5;
+    const side = dir === 1 || dir === 2;
+    c.save(); c.translate(x, y); c.scale(1.22, 1.22); shadow(0, 0, 13, 5);
+    if (dir === 2) c.scale(-1, 1);          /* 옆모습은 왼쪽 기준으로 그리고 뒤집는다 */
+
+    /* 다리 */
+    if (side) {
+      for (const [p, v, far] of [[-s, -co, true], [s, co, false]]) {
+        const up = Math.max(0, v) * 3.5, fx = -p * 4.5;
+        limb([[1, -19 + bob], [fx * .4 - up * .9, -11], [fx + 1, -3 - up]], far ? (girl ? '#989ba6' : '#cf9f86') : leg, 4.5);
+        oval(fx - 1, -2.5 - up, 4.8, 2.8, shoe, 1.5);
+      }
+    } else {
+      for (const [dx, up] of [[-4.5, Math.max(0, s) * 3], [4.5, Math.max(0, -s) * 3]]) {
+        limb([[dx, -19 + bob], [dx, -11], [dx, -3 - up]], leg, 4.5);
+        oval(dx, -2.5 - up, 3.8, 3, shoe, 1.5);
+      }
+    }
+    c.translate(0, bob);
+
+    /* 머리 뒤쪽(몸 뒤에 깔리는 것) */
+    if (girl) { if (side) poly([[-4, -68], [12, -64], [18, -48], [17, -20], [4, -24], [0, -50]], hair); else oval(0, -38, 18, 26, hair); }
+    else if (dir === 0) poly([[9, -62], [20, -52], [19, -36], [14, -30], [13, -46]], hair, 2);
+
+    /* 팔(뒤) · 몸 · 치마 */
+    const arm = (ax, sway) => { limb([[ax, -35], [ax + sway * .4, -29], [ax + sway, -22]], top, 4.5); oval(ax + sway, -20.5, 2.6, 2.8, skin, 1.2); };
+    if (!side) { arm(-10, -s * 1.2 - 1); arm(10, s * 1.2 + 1); }
+    if (girl) poly([[side ? -7 : -9, -39], [side ? 7 : 9, -39], [side ? 11 : 15, -9], [6, -12], [0, -8], [-6, -12], [side ? -11 : -15, -9]], top);
+    else {
+      poly(side ? [[-6, -39], [6, -39], [6, -24], [-6, -24]] : [[-9, -39], [9, -39], [8, -24], [-8, -24]], top);
+      const sway = side ? s * 1.5 : 0;
+      poly(side ? [[-6, -26], [6, -26], [10 + sway, -13], [-9 + sway, -13]] : [[-8, -26], [8, -26], [12, -13], [-12, -13]], skirt);
+      if (!side) for (const px of [-4, 0, 4]) path(k => { k.moveTo(px, -23); k.lineTo(px * 1.5, -14); }, 'rgba(10,8,20,.45)', 1);
+    }
+    if (dir === 0 && !girl) poly([[-5, -39], [0, -33], [5, -39]], '#f4eee2', 1.2);
+    if (side) arm(1, s * 6);
+
+    /* 머리 */
+    if (side) {
+      /* 옆얼굴: 이마 - 코 - 입 - 턱이 앞선을 따라 내려온다. 눈과 입은 같은 세로줄. */
+      c.beginPath();
+      c.moveTo(0, -67); c.bezierCurveTo(-10, -67, -14, -60, -13.5, -52);
+      c.quadraticCurveTo(-13.5, -50, -15.8, -47.5); c.quadraticCurveTo(-15, -46, -13, -45.8);
+      c.bezierCurveTo(-13, -40, -10, -37.5, -5, -37.5); c.bezierCurveTo(8, -37, 14, -46, 13, -55);
+      c.bezierCurveTo(12, -63, 7, -67, 0, -67); c.closePath(); paint(skin, 1.8);
+      if (girl) oval(-8.5, -50, 2.4, 3.6, '#050308', 0);
+      else {
+        oval(-8.5, -50, 1.9, 3, '#24161c', 0); oval(-9.2, -51.2, .7, .9, '#fff', 0);
+        path(k => { k.moveTo(-11, -42.3); k.quadraticCurveTo(-9.5, -41.3, -7.5, -42); }, '#8a3440', 1.4);
+        oval(-4, -45, 2.6, 1.6, 'rgba(232,120,110,.35)', 0);
+      }
+      /* 옆머리: 정수리와 뒤통수를 덮고, 앞머리는 이마까지만 */
+      c.beginPath();
+      c.moveTo(-13.5, -55); c.bezierCurveTo(-15, -66, -6, -72, 3, -71);
+      c.bezierCurveTo(14, -70, 18, -60, 16, -50); c.bezierCurveTo(15, -43, 11, -39, 6, -39);
+      c.quadraticCurveTo(7, -48, 2, -52); c.quadraticCurveTo(-1, -58, -5, -59);
+      c.quadraticCurveTo(-7, -55, -10, -55.5); c.quadraticCurveTo(-11, -58, -13.5, -55); c.closePath(); paint(hair, 2);
+      if (girl) poly([[-7, -62], [-3, -60], [-5, -36], [-10, -44]], hair, 1);
+      else {
+        c.beginPath(); c.moveTo(14, -61); c.bezierCurveTo(24, -60, 24, -46, 19 - s * 2, -32);
+        c.quadraticCurveTo(16, -40, 13, -50); c.closePath(); paint(hair, 2);
+        oval(14, -58, 2.6, 3.6, '#e3b45c', 1.2);
+      }
+    } else {
+      oval(0, -53, 15.5, 15, hair);
+      if (dir === 3) {
+        if (girl) rect(-14, -55, 28, 34, hair, 11);
+        else {
+          poly([[-15, -55], [-12, -66], [0, -69], [12, -66], [15, -55], [13, -42], [6, -39], [-6, -39], [-13, -42]], hair);
+          c.beginPath(); c.moveTo(-5, -57); c.bezierCurveTo(-9, -46, -5 + s * 2, -34, s * 3, -28);
+          c.bezierCurveTo(5 + s * 2, -34, 9, -46, 5, -57); c.closePath(); paint(hair, 2);
+          oval(0, -57, 5, 3, '#e3b45c', 1.2);
+        }
+      } else {
+        oval(0, -49.5, 12, 11.5, skin, 1.5);
+        for (const ex of [-5, 5]) {
+          if (girl) oval(ex, -49, 3, 4, '#050308', 0);
+          else {
+            oval(ex, -48.5, 2.3, 3.2, '#24161c', 0); oval(ex - .8, -49.8, .9, 1.1, '#fff', 0);
+            path(k => { k.moveTo(ex - 2.5, -52.5); k.quadraticCurveTo(ex, -54, ex + 2.5, -52.5); }, '#24161c', 1);
+            oval(ex * 1.55, -44.5, 2.4, 1.5, 'rgba(232,120,110,.4)', 0);
+          }
+        }
+        if (girl) poly([[-16, -55], [-7, -68], [6, -68], [16, -55], [14, -36], [10, -52], [5, -57], [2, -40], [-2, -58], [-8, -54], [-12, -33]], hair, 1.5);
+        else {
+          path(k => { k.moveTo(-1.8, -42); k.quadraticCurveTo(0, -40.8, 1.8, -42); }, '#8a3440', 1.3);
+          poly([[-15, -50], [-13, -64], [-3, -69], [9, -67], [15, -58], [15, -49], [11, -55], [7, -53], [3, -59], [-3, -54], [-8, -57], [-11, -53]], hair);
+        }
+      }
+    }
+    path(k => k.arc(0, -55, 10, 3.8, 4.8), 'rgba(255,255,255,.18)', 2.5);
+    c.restore();
+  }
+
+  function doll(x, y, look, t = 0) {
+    c.save(); c.translate(x, y); shadow(0, 2, 15, 6);
+    /* 늘어진 다리, 얼룩진 원피스, 솜이 터진 팔 */
+    limb([[-5, -6], [-13, -2], [-15, 4]], '#cfc3b4', 4); limb([[5, -6], [12, -3], [17, 1]], '#cfc3b4', 4);
+    poly([[-9, -22], [9, -22], [16, -2], [9, -5], [5, 0], [0, -4], [-6, 1], [-10, -4], [-16, -2]], '#6e2432');
+    oval(-4, -10, 3.5, 5, '#3a0d16', 0); oval(6, -16, 2.5, 3, '#3a0d16', 0);
+    path(k => { k.moveTo(-9, -20); k.quadraticCurveTo(-18, -14, -17, -4); }, '#d8ccbc', 4);
+    for (const [a, b] of [[10, -20], [13, -19], [12, -16]]) path(k => { k.moveTo(9, -19); k.lineTo(a, b); }, '#e9e4d6', 1.5);
+    /* 꺾인 고개 */
+    c.translate(0, -32); c.rotate(look === 3 ? .1 : .24);
+    oval(0, -2, 15, 16, '#0f0a0e');
+    for (const [a, b, e] of [[-14, -4, -18], [-9, 4, -12], [10, 5, 15], [14, -5, 17]]) path(k => { k.moveTo(a, b); k.quadraticCurveTo(e, b + 10, a * .9, b + 20 + (a % 3)); }, '#0f0a0e', 3);
+    if (look !== 3) {
+      const dx = look === 1 ? -2.5 : look === 2 ? 2.5 : 0;
+      oval(dx, 0, 11, 12.5, '#e6e0d6', 1.5);
+      oval(dx - 4.5, -2, 3.4, 4.2, '#070305', 0);                                   /* 빈 눈구멍 */
+      oval(dx + 4.5, -2, 3.4, 3.8, '#f7f3ea', 1); oval(dx + 4.5, -2, 1, 1, '#c8101c', 0);
+      path(k => { k.moveTo(dx + 1, -12); k.lineTo(dx + 4, -7); k.lineTo(dx + 2, -5); k.moveTo(dx + 4, -7); k.lineTo(dx + 8, -6); }, '#3b2a2a', .9);
+      path(k => { k.moveTo(dx - 4.5, 2); k.quadraticCurveTo(dx - 6, 7, dx - 4, 10); }, 'rgba(40,6,10,.75)', 1.6); /* 흘러내린 자국 */
+      path(k => { k.moveTo(dx - 7, 5); k.quadraticCurveTo(dx, 10.5, dx + 7, 4); }, '#5c0f18', 1.3);
+      for (let i = -5; i <= 5; i += 2.5) path(k => { k.moveTo(dx + i, 6.5 - i * i * .06); k.lineTo(dx + i + .5, 10 - i * i * .09); }, '#1b1018', .8); /* 꿰맨 입 */
+      poly([[dx - 11, -5], [dx - 6, -13], [dx - 3, -7], [dx - 1, -13], [dx + 4, -10], [dx + 11, -6], [dx + 9, -13], [dx - 8, -14]], '#0f0a0e', 0);
+    }
+    c.restore();
+  }
+
+  /* 펜션 사장: 눈이 그늘에 잠긴 남자, 손에 열쇠 꾸러미 */
+  function owner(x, y) {
+    c.save(); c.translate(x, y); c.scale(1.32, 1.32); shadow(0, 0, 16, 6);
+    rect(-10, -18, 8, 17, '#24202a', 3); rect(2, -18, 8, 17, '#24202a', 3); oval(-7, -1, 6, 3, '#120c10', 1.5); oval(7, -1, 6, 3, '#120c10', 1.5);
+    poly([[-13, -42], [13, -42], [17, -12], [3, -13], [0, -24], [-3, -13], [-17, -12]], '#4a3a30');
+    poly([[-6, -42], [0, -26], [6, -42]], '#9a9284', 1.2); path(k => { k.moveTo(0, -26); k.lineTo(0, -15); }, INK, 1.2);
+    limb([[-12, -39], [-18, -30], [-15, -20]], '#4a3a30', 5); limb([[12, -39], [18, -30], [15, -20]], '#4a3a30', 5);
+    oval(-15, -18, 3, 3, '#b89a84', 1.2); oval(15, -18, 3, 3, '#b89a84', 1.2);
+    path(k => k.arc(17, -13, 4, 0, 7), '#c9a94e', 1.5); for (const a of [14, 18, 21]) path(k => { k.moveTo(17, -10); k.lineTo(a, -3); }, '#c9a94e', 1.8);
+    oval(0, -53, 11.5, 13, '#b89a84', 2);
+    for (const s of [-1, 1]) poly([[s * 8, -63], [s * 14, -56], [s * 12, -47], [s * 10, -55]], '#8d8a86', 1.2);
+    c.beginPath(); c.ellipse(0, -55, 10.5, 5, 0, 0, 7); c.fillStyle = 'rgba(20,8,14,.78)'; c.fill();
+    oval(-4, -55, .9, .9, '#e8e0d0', 0); oval(4, -55, .9, .9, '#e8e0d0', 0);
+    path(k => { k.moveTo(-6, -46); k.quadraticCurveTo(0, -43, 6, -46); }, '#4a1c20', 1.4);
+    path(k => { k.moveTo(-2, -54); k.lineTo(-3, -49); k.lineTo(0, -49); }, '#6d5044', 1);
+    c.restore();
+  }
+
+  /* ---------- 벽에 걸린 것 (x=타일 왼쪽, b=벽 밑선) ---------- */
+  const wall = {
+    door(x, b, o) {
+      rect(x + 2, b - 88, 44, 88, '#2a1714', 3);
+      if (o.open) { flat(x + 8, b - 82, 32, 82, '#050308'); return; }
+      rect(x + 7, b - 83, 34, 83, o.color || '#74402f', 2);
+      rect(x + 12, b - 76, 24, 28, 'rgba(0,0,0,.22)', 2, 1.5);
+      rect(x + 12, b - 40, 24, 30, 'rgba(0,0,0,.22)', 2, 1.5);
+      oval(x + 35, b - 42, 3, 3, '#e8c468', 1.5);
+      if (o.label) { rect(x + 14, b - 70, 20, 13, '#d9c9a0', 2, 1.5); c.fillStyle = INK; c.font = 'bold 10px serif'; c.textAlign = 'center'; c.fillText(o.label, x + 24, b - 60); }
+    },
+    clock(x, b, o, g) {
+      rect(x + 8, b - 96, 32, 72, '#5b3424', 5);
+      oval(x + 24, b - 78, 12, 12, '#efe6cc');
+      wall.hands(x + 24, b - 78, 10, g && g.S.f.stopped ? null : (g ? g.t : 0));
+      rect(x + 16, b - 60, 16, 28, '#1f120e', 3, 1.5);
+      path(k => { k.moveTo(x + 24, b - 58); k.lineTo(x + 24, b - 42); }, '#d9b45a', 2);
+      oval(x + 24, b - 40, 5, 5, '#d9b45a', 1.5);
+    },
+    hands(cx, cy, r, running = null) { /* 멈추면 2시 15분, 움직일 때는 9시 40분 */
+      const go = running !== null;
+      const hr = ((go ? 9.66 : 2.25) / 12) * Math.PI * 2 - Math.PI / 2;
+      const mn = go ? (40 / 60) * Math.PI * 2 - Math.PI / 2 : 0;
+      for (let i = 0; i < 12; i++) { const a = i / 12 * Math.PI * 2; path(k => { k.moveTo(cx + Math.cos(a) * r * .8, cy + Math.sin(a) * r * .8); k.lineTo(cx + Math.cos(a) * r * .94, cy + Math.sin(a) * r * .94); }, INK, r > 30 ? 3 : 1); }
+      path(k => { k.moveTo(cx, cy); k.lineTo(cx + Math.cos(hr) * r * .48, cy + Math.sin(hr) * r * .48); }, INK, r > 30 ? 7 : 2.5);
+      path(k => { k.moveTo(cx, cy); k.lineTo(cx + Math.cos(mn) * r * .76, cy + Math.sin(mn) * r * .76); }, INK, r > 30 ? 4 : 1.5);
+      if (go) { const sc = Math.floor(running / 1000) / 60 * Math.PI * 2; path(k => { k.moveTo(cx, cy); k.lineTo(cx + Math.cos(sc) * r * .8, cy + Math.sin(sc) * r * .8); }, '#a02830', r > 30 ? 2 : 1); }
+      oval(cx, cy, r * .07, r * .07, INK, 0);
+    },
+    breaker(x, b, o, g) {
+      rect(x + 7, b - 84, 34, 50, '#7a8088', 3); rect(x + 12, b - 78, 24, 14, '#2a2e34', 2, 1.5);
+      rect(x + 20, b - 58 - (g.S.f.power ? 2 : -8), 8, 16, '#c4474a', 2, 1.5);
+      oval(x + 24, b - 72, 3, 3, g.S.f.power ? '#8fe08a' : '#3a2020', 1);
+    },
+    monitor(x, b, o, g) {
+      for (const [dx, dy] of [[2, 86], [25, 86], [2, 60], [25, 60]]) {
+        rect(x + dx, b - dy, 21, 23, '#3a3d44', 3, 1.5); flat(x + dx + 3, b - dy + 3, 15, 15, g.S.f.power ? '#4c7a74' : '#0c0e12');
+        if (g.S.f.power) flat(x + dx + 3, b - dy + 3 + (g.t / 60 + dx + dy) % 13, 15, 2, 'rgba(220,255,240,.45)');
+      }
+    },
+    plan(x, b) {
+      rect(x + 3, b - 80, 42, 46, '#cfc2a0', 2);
+      for (const [a, t, w, h] of [[8, 74, 14, 12], [24, 74, 16, 12], [8, 58, 32, 8], [8, 46, 20, 8]]) rect(x + a, b - t, w, h, null, 0, 1.2);
+      path(k => { k.moveTo(x + 30, b - 46); k.lineTo(x + 40, b - 38); k.moveTo(x + 40, b - 46); k.lineTo(x + 30, b - 38); }, '#8a2030', 1.5);
+    },
+    keyrack(x, b, o, g) {
+      rect(x + 2, b - 74, 44, 38, '#6a4630', 3);
+      for (let i = 0; i < 3; i++) {
+        const kx = x + 11 + i * 13;
+        oval(kx, b - 66, 2, 2, '#c9b27a', 1);
+        if (i === 1) { path(k => { k.moveTo(kx, b - 62); k.bezierCurveTo(kx + 1, b - 45, kx - 3, b - 30, kx - 1, b - 8); }, 'rgba(120,180,200,.55)', 3); continue; }
+        if (i === 0 && g.S.f.key1) continue;
+        oval(kx, b - 59, 3.5, 3.5, '#c9a94e', 1.5); rect(kx - 1.5, b - 56, 3, 11, '#c9a94e', 1, 1);
+      }
+    },
+    phone(x, b, o, g) {
+      const j = g.ringing ? Math.sin(g.t / 25) * 2.5 : 0;
+      c.save(); c.translate(j, 0);
+      rect(x + 12, b - 70, 24, 34, '#8c2f36', 5);
+      oval(x + 24, b - 50, 7, 7, '#d8cfc0', 1.5);
+      if (g.S.f.heard) { path(k => { k.moveTo(x + 15, b - 66); k.bezierCurveTo(x + 2, b - 40, x + 8, b - 20, x + 12, b - 14); }, INK, 2); rect(x + 7, b - 18, 11, 30, '#5d1f26', 5); }
+      else rect(x + 7, b - 78, 34, 11, '#5d1f26', 5);
+      path(k => { k.moveTo(x + 14, b - 38); k.bezierCurveTo(x + 4, b - 12, x + 30, b - 30, x + 34, b - 40); }, INK, 2);
+      c.restore();
+      if (g.ringing) for (let i = 1; i < 4; i++) path(k => k.arc(x + 24, b - 60, 22 + ((g.t / 12 + i * 9) % 26), -2.4, -.7), 'rgba(255,220,150,.5)', 2);
+    },
+    portrait(x, b, o, g) {
+      rect(x + 1, b - 92, 46, 60, '#9a7440', 3);
+      if (o.n === 1 && g.S.f.note1) { rect(x + 6, b - 87, 36, 47, '#12141f', 0, 1.5); return; }
+      Paint.use(c);
+      Paint.bust(x + 6, b - 87, .18, { ...PORTRAITS[o.n], look: Math.max(-1, Math.min(1, (g.px - x - 24) / 90)) });
+    },
+    photo(x, b, o, g) {
+      const n = g.S.f.photo || 0;
+      rect(x, b - 86, 48, 46, '#8a6a42', 3); flat(x + 5, b - 81, 38, 36, '#8d8577');
+      Paint.use(c);
+      Paint.figure(x + 14, b - 46, 32, { coat: '#2c2630' }); Paint.figure(x + 25, b - 46, 31, { coat: '#e4e0d8' });
+      if (n) Paint.figure(x + 36, b - 46, 30, { coat: '#c4685a', hair: '#4a281c' });
+    },
+    window(x, b, o, g) {
+      rect(x, b - 88, 96, 62, '#6a4a34', 4);
+      rect(x + 7, b - 81, 82, 48, '#101d3d', 2);
+      oval(x + 68, b - 68, 8, 8, '#dfe6f5', 0);
+      for (let i = 0; i < 9; i++) poly([[x + 8 + i * 9, b - 34], [x + 13 + i * 9, b - 50 - (i * 7) % 11], [x + 18 + i * 9, b - 34]], '#0a1022', 0);
+      const n = g.S.f.hands || 0;
+      for (let i = 0; i < n; i++) {
+        const hx = x + [20, 70, 45, 30, 80][i], hy = b - [52, 45, 62, 68, 66][i];
+        oval(hx, hy, 6, 7, 'rgba(225,235,240,.55)', 0);
+        for (let f = -2; f <= 2; f++) path(k => { k.moveTo(hx + f * 2.6, hy - 5); k.lineTo(hx + f * 4.2, hy - 14 + Math.abs(f) * 2); }, 'rgba(225,235,240,.55)', 2.4);
+      }
+      flat(x + 47, b - 81, 3, 48, '#6a4a34');
+      rect(x - 4, b - 28, 104, 7, '#86603f', 2);
+    },
+    patch(x, b, o, g) { /* 새로 바른 벽지: 무늬가 어긋나고 이음매가 보인다 */
+      if (g.S.f.opened) { wall.door(x, b, { open: true }); for (let i = 0; i < 7; i++) poly([[x + 2 + i * 6, b - 88], [x + 8 + i * 6, b - 72 - (i % 3) * 6], [x + 12 + i * 6, b - 88]], '#6d5b4e', 1); return; }
+      flat(x + 2, b - 86, 44, 74, '#54606a');
+      for (let i = 0; i < 4; i++) flat(x + 7 + i * 12, b - 86, 3, 74, 'rgba(225,210,180,.11)');
+      path(k => { k.moveTo(x + 2, b - 12); k.lineTo(x + 2, b - 86); k.lineTo(x + 46, b - 86); k.lineTo(x + 46, b - 12); }, 'rgba(10,6,10,.55)', 1.2);
+      if (g.ripple > 0) for (let i = 0; i < 3; i++) path(k => k.arc(x + 24, b - 48, (1 - g.ripple) * 40 + i * 9, 0, 7), `rgba(255,235,200,${g.ripple * .5})`, 2);
+    },
+    mirror(x, b, o, g) {
+      rect(x + 2, b - 92, 92, 66, '#8d8f96', 8);
+      c.save(); c.beginPath(); c.rect(x + 8, b - 86, 80, 54); c.clip();
+      flat(x + 8, b - 86, 80, 54, '#3b5058');
+      flat(x + 8, b - 52, 80, 20, '#2b3a42');
+      if (g.glimpse > 0) person(x + 74, b - 8, 0, 0, { kind: 'girl', t: g.t });
+      const past = g.past; /* 거울 속의 나는 조금 늦게 움직인다 */
+      if (past && Math.abs(past.x - (x + 48)) < 70 && past.row < 2) person(past.x, b - 10 + past.row * 8, [3, 2, 1, 0][past.dir] === 3 ? 3 : (past.dir === 3 ? 0 : past.dir === 0 ? 3 : past.dir), 0, { t: 0 });
+      if (g.S.f.steam) { flat(x + 8, b - 86, 80, 54, 'rgba(215,228,232,.62)'); c.fillStyle = 'rgba(35,55,66,.75)'; c.font = '13px "Gowun Batang",serif'; c.textAlign = 'center'; c.fillText('읽어 줘', x + 48, b - 56); }
+      if (g.S.f.note1 && !(g.glimpse > 0)) { oval(x + 73, b - 55, 6, 7, 'rgba(240,246,248,.6)', 0); for (let i = -2; i <= 2; i++) path(k => { k.moveTo(x + 73 + i * 2.6, b - 60); k.lineTo(x + 73 + i * 4, b - 69 + Math.abs(i) * 2); }, 'rgba(240,246,248,.6)', 2.2); }
+      path(k => { k.moveTo(x + 16, b - 40); k.lineTo(x + 46, b - 80); }, 'rgba(255,255,255,.18)', 6);
+      c.restore();
+    },
+    shelf(x, b) {
+      rect(x + 4, b - 64, 40, 6, '#86603f', 2);
+      rect(x + 10, b - 82, 9, 18, '#5d8a8a', 2, 1.5); rect(x + 23, b - 76, 14, 12, '#c9b59a', 2, 1.5);
+      rect(x + 12, b - 52, 24, 34, '#c7c0b2', 3); flat(x + 12, b - 30, 24, 4, '#9a4f5a');
+    },
+    pane(x, b) {
+      rect(x + 4, b - 86, 88, 56, '#6a4a34', 4); rect(x + 10, b - 80, 76, 44, '#101d3d', 2);
+      flat(x + 46, b - 80, 4, 44, '#6a4a34');
+      for (const s of [0, 1]) { const cx = x + (s ? 92 : 4); poly([[cx, b - 88], [cx + (s ? -24 : 24), b - 88], [cx + (s ? -10 : 10), b - 56], [cx + (s ? -22 : 22), b - 24], [cx, b - 24]], '#7b3844'); }
+    },
+    tally(x, b, o) {
+      for (let k = 0; k < 5; k++) for (let j = 0; j < 3; j++) {
+        const tx = x + 4 + j * 15, ty = b - 90 + k * 16 + (o.n % 2) * 5;
+        for (let i = 0; i < 4; i++) path(q => { q.moveTo(tx + i * 3, ty); q.lineTo(tx + i * 3 - 1, ty + 10); }, 'rgba(40,22,22,.75)', 1.2);
+        path(q => { q.moveTo(tx - 2, ty + 8); q.lineTo(tx + 11, ty + 2); }, 'rgba(40,22,22,.75)', 1.2);
+      }
+    }
+  };
+
+  /* ---------- 바닥 위의 가구 (x,y=발자국 좌상단) ---------- */
+  const prop = {
+    desk(x, y, o, g) {
+      box(x + 2, y + 6, 140, 38, 30, '#8c5a3a', '#5f3826');
+      for (let i = 0; i < 3; i++) rect(x + 12 + i * 44, y + 22, 36, 16, 'rgba(0,0,0,.2)', 2, 1.5);
+      rect(x + 56, y - 56, 44, 32, '#cfc8b4', 4); rect(x + 61, y - 51, 34, 22, '#1d3a3a', 2, 1.5);
+      for (let i = 0; i < 3; i++) flat(x + 65, y - 47 + i * 6, 14 + (i * 7) % 13, 2, '#8fe0c8');
+      rect(x + 72, y - 24, 12, 6, '#a9a28e', 1); rect(x + 60, y - 17, 34, 8, '#bdb6a2', 2, 1.5);
+      poly([[x + 16, y - 16], [x + 38, y - 19], [x + 39, y - 3], [x + 17, y - 1]], '#efe6cc', 1.5);
+      poly([[x + 39, y - 3], [x + 38, y - 19], [x + 50, y - 15], [x + 52, y - 1]], '#e3d8ba', 1.5);
+      oval(x + 122, y - 8, 9, 5, '#3a2a22'); path(k => { k.moveTo(x + 122, y - 10); k.lineTo(x + 122, y - 30); }, INK, 3);
+      poly([[x + 110, y - 28], [x + 134, y - 28], [x + 128, y - 42], [x + 116, y - 42]], g.S.f.heard ? '#5a4a40' : '#e3b45c');
+    },
+    furnace(x, y, o, g) {
+      box(x + 6, y + 30, 84, 58, 70, '#6a5a52', '#4a3c38', 10);
+      rect(x + 26, y + 46, 44, 28, '#1a0f0c', 6); oval(x + 48, y + 60, 12, 8, `rgba(216,96,42,${.35 + Math.sin(g.t / 240) * .2})`, 0);
+      for (let i = 0; i < 5; i++) flat(x + 30 + i * 8, y + 46, 3, 28, INK);
+      path(k => { k.moveTo(x + 24, y - 38); k.lineTo(x + 24, y - 90); k.moveTo(x + 66, y - 38); k.lineTo(x + 66, y - 70); k.lineTo(x + 92, y - 70); }, '#8a8078', 9);
+    },
+    bookcase(x, y, o, g) {
+      box(x + 3, y + 14, 90, 30, 92, '#6b4a34', '#4a3022', 3);
+      for (let r = 0; r < 3; r++) { flat(x + 8, y - 40 + r * 28, 80, 23, '#1f120e');
+        for (let i = 0; i < 9; i++) rect(x + 10 + i * 8.6, y - 36 + r * 28 + (i * 7 + r) % 6, 7, 19 - (i * 7 + r) % 6, ['#7a3a40', '#6a6248', '#3f5468', '#8a7a5a'][(i + r * 3) % 4], 1, 1); }
+      if (o.id === 'deadShelf' && !g.S.f.key0) { rect(x + 28, y - 16, 40, 24, '#c9a94e', 3, 2); c.fillStyle = INK; c.font = 'bold 18px serif'; c.textAlign = 'center'; c.fillText('0', x + 48, y + 2); }
+    },
+    nightstand(x, y) {
+      box(x + 8, y + 12, 32, 28, 26, '#80543a', '#57371f');
+      rect(x + 20, y - 22, 9, 12, 'rgba(200,225,235,.7)', 2, 1.5);
+      path(k => { k.moveTo(x + 22, y - 24); k.bezierCurveTo(x + 34, y - 20, x + 26, y - 8, x + 36, y - 2); }, '#0b0810', 1);
+    },
+    tclock(x, y) {
+      box(x + 8, y + 14, 32, 26, 22, '#8c5a3a', '#5f3826');
+      rect(x + 12, y - 30, 24, 22, '#4a2c1e', 10); oval(x + 24, y - 19, 8, 8, '#efe6cc', 1.5);
+    },
+    sofa(x, y) {
+      box(x + 4, y + 8, 88, 36, 18, '#57705a', '#3c5042', 8);
+      rect(x + 6, y - 34, 84, 30, '#4a6350', 10);
+      rect(x + 12, y - 8, 36, 26, '#678269', 7); rect(x + 48, y - 8, 36, 26, '#678269', 7);
+      rect(x + 1, y - 12, 14, 42, '#4a6350', 6); rect(x + 81, y - 12, 14, 42, '#4a6350', 6);
+    },
+    plant(x, y) {
+      shadow(x + 24, y + 40, 18, 7);
+      poly([[x + 12, y + 18], [x + 36, y + 18], [x + 32, y + 42], [x + 16, y + 42]], '#9a5a3c');
+      for (const [dx, dy, a] of [[-12, -4, -.8], [12, -6, .8], [-6, -20, -.3], [7, -22, .35], [0, -8, 0]]) {
+        c.save(); c.translate(x + 24 + dx, y + 8 + dy); c.rotate(a); oval(0, 0, 7, 17, '#3f6b47'); path(k => { k.moveTo(0, 12); k.lineTo(0, -12); }, '#2b4a33', 1.5); c.restore();
+      }
+    },
+    tub(x, y, o, g) {
+      const water = !g.S.f.drained || g.S.f.refill, lvl = g.drainT;
+      shadow(x + 72, y + 86, 74, 12);
+      rect(x + 4, y + 6, 136, 82, '#c4ccd0', 24);
+      rect(x + 4, y - 14, 136, 76, '#e6ebea', 26);
+      rect(x + 16, y - 5, 112, 56, '#8fa6ac', 20);
+      if (water || lvl > 0) {
+        const k = water ? 1 : lvl;
+        c.save(); c.beginPath(); c.roundRect(x + 17, y - 4, 110, 54, 19); c.clip();
+        oval(x + 72, y + 24 + (1 - k) * 14, 64 * (.45 + k * .55), 36 * k + 2, '#0d1b22', 0);
+        for (let i = 0; i < 3; i++) path(q => q.ellipse(x + 72, y + 24, 12 + ((g.t / 40 + i * 18) % 48) * k, (5 + ((g.t / 90 + i * 8) % 22)) * k, 0, 0, 7), 'rgba(150,200,210,.18)', 1.2);
+        c.restore();
+      } else {
+        oval(x + 40, y + 24, 7, 5, '#1c282c', 1.5);
+        for (let i = 0; i < 5; i++) path(q => { q.moveTo(x + 40, y + 24); q.bezierCurveTo(x + 55 + i * 3, y + 6 + i * 9, x + 75 - i * 5, y + 44 - i * 6, x + 90 + i * 5, y + 15 + i * 7); }, '#0b0810', 1.2);
+      }
+      if (g.S.f.mirrorB && g.S.f.drained && !g.S.f.refill) { oval(x + 46, y + 22, 11, 10, 'rgba(10,16,20,.55)', 0); oval(x + 82, y + 23, 28, 14, 'rgba(10,16,20,.55)', 0); }
+      rect(x + 62, y - 24, 20, 12, '#aab0b8', 4); oval(x + 72, y - 6, 4, 4, '#aab0b8', 1.5);
+      path(k => { k.moveTo(x + 8, y - 70); k.lineTo(x + 140, y - 70); }, '#8b8f99', 4);
+      const open = g.S.f.drained && !g.S.f.refill ? 26 : 62;
+      poly([[x + 140 - open, y - 68], [x + 142, y - 68], [x + 142, y + 40], [x + 140 - open + 4, y + 34]], 'rgba(198,190,176,.9)');
+      for (let i = 1; i < open / 12; i++) path(k => { k.moveTo(x + 140 - open + i * 12, y - 66); k.lineTo(x + 140 - open + i * 12 + 2, y + 34); }, 'rgba(60,40,50,.35)', 2);
+    },
+    sink(x, y, o, g) {
+      box(x - 8, y + 14, 64, 26, 26, '#c9b9a4', '#7a5a46', 4); /* 세면대 장 */
+      path(k => { k.moveTo(x + 24, y + 19); k.lineTo(x + 24, y + 36); }, INK, 2);
+      oval(x + 19, y + 27, 2, 2, '#e8c468', 1); oval(x + 29, y + 27, 2, 2, '#e8c468', 1);
+      oval(x + 24, y + 1, 22, 11, '#eef2f2'); oval(x + 24, y + 2, 15, 6, '#93a8ae', 1.5);
+      path(k => { k.moveTo(x + 24, y - 6); k.lineTo(x + 24, y - 18); k.lineTo(x + 24, y - 12); }, '#aab0b8', 5);
+      oval(x + 38, y - 9, 3.5, 3.5, '#c4474a', 1.5); oval(x + 10, y - 9, 3.5, 3.5, '#4a7ac4', 1.5);
+      if (g.S.f.steam) for (let i = 0; i < 5; i++) { const p = (g.t / 1300 + i / 5) % 1; oval(x + 24 + Math.sin(p * 9 + i) * 9, y - 6 - p * 58, 5 + p * 10, 5 + p * 8, `rgba(225,235,240,${.28 * (1 - p)})`, 0); }
+    },
+    toilet(x, y) {
+      shadow(x + 24, y + 40, 18, 7);
+      rect(x + 10, y - 16, 28, 26, '#dfe5e6', 5); rect(x + 14, y + 20, 20, 22, '#c4ccd0', 5);
+      oval(x + 24, y + 18, 17, 14, '#e8eded'); oval(x + 24, y + 18, 10, 8, '#8fa6ac', 1.5);
+    },
+    bed(x, y) {
+      box(x + 4, y + 2, 88, 138, 22, '#6a4030', '#452a1f', 6);
+      rect(x + 4, y - 46, 88, 30, '#5a3426', 8);
+      rect(x + 9, y - 16, 78, 132, '#d9d2c4', 8);
+      rect(x + 22, y - 10, 52, 28, '#f1ece0', 9);
+      poly([[x + 7, y + 28], [x + 89, y + 24], [x + 91, y + 118], [x + 6, y + 120]], '#8d3f50');
+      path(k => { k.moveTo(x + 8, y + 40); k.bezierCurveTo(x + 36, y + 52, x + 60, y + 30, x + 89, y + 42); }, 'rgba(255,200,200,.25)', 4);
+      oval(x + 46, y + 76, 17, 32, 'rgba(30,8,18,.24)', 0); /* 누운 자국 */
+    },
+    wardrobe(x, y) {
+      box(x + 3, y + 8, 90, 34, 94, '#805236', '#5a3624', 4);
+      for (const i of [0, 1]) { rect(x + 9 + i * 43, y - 44, 36, 80, '#6b412b', 3); for (let k = 0; k < 6; k++) flat(x + 15 + i * 43, y - 36 + k * 6, 24, 2, 'rgba(0,0,0,.4)'); }
+      oval(x + 42, y + 2, 3, 3, '#e8c468', 1.5); oval(x + 55, y + 2, 3, 3, '#e8c468', 1.5);
+    },
+    writing(x, y, o, g) {
+      box(x + 4, y + 10, 88, 32, 26, '#8c5a3a', '#5f3826');
+      rect(x + 12, y + 20, 40, 17, g.S.f.drawer ? '#1d0f0c' : '#70452e', 2, 1.5);
+      if (!g.S.f.drawer) { rect(x + 27, y + 24, 10, 9, '#c9a94e', 2, 1.5); }
+      poly([[x + 18, y - 12], [x + 46, y - 14], [x + 48, y + 3], [x + 19, y + 5]], '#7a2f3a', 1.5); flat(x + 25, y - 7, 15, 2, '#d9c9a0');
+      rect(x + 66, y - 26, 8, 22, '#e8e0cc', 2, 1.5);
+      const f = Math.sin(g.t / 90) * 1.5; poly([[x + 67, y - 28], [x + 70 + f, y - 41], [x + 74, y - 28]], '#ffcf5a', 1);
+    },
+    chair(x, y, o, g) {
+      shadow(x + 24, y + 40, 18, 7);
+      for (const [a, b] of [[10, 24], [34, 24], [12, 36], [32, 36]]) rect(x + a, y + b - 8, 5, 16, '#4a2c1e', 1, 1.5);
+      rect(x + 8, y + 12, 32, 16, '#80543a', 4); rect(x + 10, y - 20, 28, 34, '#6b432d', 6);
+    },
+    mattress(x, y) {
+      shadow(x + 48, y + 36, 50, 12);
+      rect(x + 6, y + 4, 84, 38, '#8c8576', 10); rect(x + 10, y + 7, 30, 20, '#a8a192', 8);
+      oval(x + 56, y + 22, 17, 9, 'rgba(60,35,30,.45)', 0);
+    },
+    crate(x, y) { box(x + 7, y + 10, 34, 30, 24, '#7a6248', '#54432f'); path(k => { k.moveTo(x + 12, y + 20); k.lineTo(x + 36, y + 36); }, INK, 2); }
+  };
+
+  return { use, rect, flat, oval, poly, path, shadow, box, person, doll, owner, wall, prop };
+})();
+</script>
+<script>
+/* ================= PAINT : 멈춰 있는 그림(인물화 · 사진 · 결말 삽화) =================
+   게임 화면과 달리 외곽선 없이 빛과 명암으로 그린다. */
+const Paint = (() => {
+  let c;
+  const use = ctx => { c = ctx; };
+  const rnd = i => { const v = Math.sin(i * 127.1 + 311.7) * 43758.5453; return v - Math.floor(v); };
+  const lin = (x0, y0, x1, y1, ...stops) => { const g = c.createLinearGradient(x0, y0, x1, y1); stops.forEach((s, i) => g.addColorStop(i / (stops.length - 1), s)); return g; };
+  const glow = (x, y, r, col, rx = 1) => { c.save(); c.translate(x, y); c.scale(rx, 1); const g = c.createRadialGradient(0, 0, 0, 0, 0, r); g.addColorStop(0, col); g.addColorStop(1, col.replace(/[\d.]+\)$/, '0)')); c.fillStyle = g; c.fillRect(-r, -r, r * 2, r * 2); c.restore(); };
+  const fill = (x, y, w, h, f) => { c.fillStyle = f; c.fillRect(x, y, w, h); };
+  const shape = (d, f) => { c.beginPath(); d(c); c.closePath(); c.fillStyle = f; c.fill(); };
+  const line = (d, s, w = 1) => { c.beginPath(); d(c); c.strokeStyle = s; c.lineWidth = w; c.lineCap = 'round'; c.stroke(); };
+  const ell = (x, y, rx, ry, f, a = 0) => { c.beginPath(); c.ellipse(x, y, rx, ry, a, 0, 7); c.fillStyle = f; c.fill(); };
+  const grain = (x, y, w, h, n = 2600, a = .07) => { for (let i = 0; i < n; i++) fill(x + rnd(i) * w, y + rnd(i + .5) * h, 1.2, 1.2, i % 2 ? `rgba(255,240,215,${a})` : `rgba(0,0,0,${a * 2})`); };
+  const vignette = (x, y, w, h, a = .75) => { const g = c.createRadialGradient(x + w / 2, y + h / 2, Math.min(w, h) * .25, x + w / 2, y + h / 2, Math.max(w, h) * .72); g.addColorStop(0, 'rgba(0,0,0,0)'); g.addColorStop(1, `rgba(0,0,0,${a})`); fill(x, y, w, h, g); };
+
+  /* ---------- 상반신 초상. 기준 크기 200×260, (x,y)=좌상단, s=배율 ---------- */
+  function bust(x, y, s, o = {}) {
+    const hair = o.hair || '#1c1210', dress = o.dress || '#5b2630', look = o.look || 0, pale = o.pale;
+    c.save(); c.translate(x, y); c.scale(s, s);
+    c.beginPath(); c.rect(0, 0, 200, 260); c.clip();
+    fill(0, 0, 200, 260, lin(0, 0, 200, 260, o.bg || '#4a4136', '#120e10'));
+    glow(60, 60, 150, 'rgba(190,160,110,.30)');
+    /* 뒷머리 */
+    shape(k => { k.moveTo(100, 24); k.bezierCurveTo(40, 22, 36, 90, 40, 130); k.bezierCurveTo(42, 170, 28, 196, 46, 214); k.lineTo(154, 214); k.bezierCurveTo(172, 196, 158, 170, 160, 130); k.bezierCurveTo(164, 90, 160, 22, 100, 24); }, hair);
+    /* 옷과 어깨 */
+    shape(k => { k.moveTo(8, 262); k.bezierCurveTo(16, 210, 52, 196, 80, 186); k.lineTo(120, 186); k.bezierCurveTo(148, 196, 184, 210, 192, 262); }, lin(40, 180, 170, 262, dress, '#160a0e'));
+    /* 목 */
+    shape(k => { k.moveTo(83, 142); k.lineTo(82, 188); k.quadraticCurveTo(100, 206, 118, 188); k.lineTo(117, 142); }, lin(80, 140, 120, 200, pale ? '#aeb0b4' : '#c69a82', pale ? '#6a6c74' : '#7d5647'));
+    ell(100, 158, 20, 10, 'rgba(40,16,14,.35)');
+    line(k => { k.moveTo(80, 186); k.quadraticCurveTo(100, 210, 120, 186); }, '#e8dcc8', 3);
+    /* 얼굴 */
+    const face = k => { k.moveTo(100, 44); k.bezierCurveTo(138, 44, 147, 74, 144, 104); k.bezierCurveTo(142, 136, 122, 163, 100, 165); k.bezierCurveTo(78, 163, 58, 136, 56, 104); k.bezierCurveTo(53, 74, 62, 44, 100, 44); };
+    shape(face, lin(50, 60, 160, 150, pale ? '#d3d3d2' : '#f0d2b8', pale ? '#b4b6ba' : '#d5a98d', pale ? '#6e7078' : '#8d5f4e'));
+    c.save(); c.beginPath(); face(c); c.clip();
+    glow(150, 120, 55, 'rgba(60,26,22,.55)'); glow(100, 176, 42, 'rgba(70,32,26,.45)');
+    glow(74, 122, 20, pale ? 'rgba(90,80,100,.3)' : 'rgba(190,80,70,.3)'); glow(126, 122, 20, pale ? 'rgba(90,80,100,.3)' : 'rgba(190,80,70,.3)');
+    glow(92, 72, 34, 'rgba(255,240,220,.28)');
+    c.restore();
+    if (!o.blank) {
+      for (const [ex, m] of [[79, 1], [121, -1]]) {
+        glow(ex, 98, 17, 'rgba(80,42,40,.40)', 1.25);
+        const eye = k => { k.moveTo(ex - 12, 100); k.quadraticCurveTo(ex, 90, ex + 12, 99); k.quadraticCurveTo(ex, 107, ex - 12, 100); };
+        shape(eye, '#e6ddd2');
+        c.save(); c.beginPath(); eye(c); c.clip();
+        ell(ex + look * 4, 99, 5.6, 5.6, '#4a2e20'); ell(ex + look * 4, 99, 2.8, 2.8, '#0c0607');
+        fill(ex - 13, 90, 26, 6.5, 'rgba(60,30,30,.35)');
+        c.restore();
+        ell(ex + look * 4 - 2, 97, 1.4, 1.4, '#fff');
+        line(k => { k.moveTo(ex - 13, 100); k.quadraticCurveTo(ex, 89, ex + 13, 98.5); }, '#2a1414', 2.4);
+        line(k => { k.moveTo(ex - 11, 92); k.quadraticCurveTo(ex, 85, ex + 11, 91); }, 'rgba(110,70,58,.55)', 1);
+        line(k => { k.moveTo(ex - 10, 103); k.quadraticCurveTo(ex, 108, ex + 10, 102.5); }, 'rgba(120,70,60,.45)', 1);
+        line(k => { k.moveTo(ex - 14 * m, 84); k.quadraticCurveTo(ex - 2 * m, 78, ex + 13 * m, 83); }, 'rgba(46,28,22,.85)', 3);
+      }
+      /* 코 */
+      line(k => { k.moveTo(106, 94); k.quadraticCurveTo(108, 112, 110, 122); k.quadraticCurveTo(110, 128, 104, 127); }, 'rgba(120,70,56,.55)', 2);
+      ell(96, 127, 2.6, 1.6, 'rgba(70,30,26,.7)'); ell(105, 127, 2.6, 1.6, 'rgba(70,30,26,.7)'); glow(100, 118, 8, 'rgba(255,240,224,.45)');
+      /* 입술 */
+      shape(k => { k.moveTo(85, 141); k.quadraticCurveTo(93, 134, 100, 138); k.quadraticCurveTo(107, 134, 115, 141); k.quadraticCurveTo(100, 144, 85, 141); }, pale ? '#6c5058' : '#8e3c40');
+      shape(k => { k.moveTo(85, 141); k.quadraticCurveTo(100, 144, 115, 141); k.quadraticCurveTo(100, 154, 85, 141); }, pale ? '#8a6e76' : '#b5605c');
+      line(k => { k.moveTo(85, 141); k.quadraticCurveTo(100, 144, 115, 141); }, '#4a1c22', 1.2);
+      glow(100, 147, 7, 'rgba(255,220,210,.35)');
+    }
+    /* 앞머리: 가닥 */
+    shape(k => { k.moveTo(100, 34); k.bezierCurveTo(56, 34, 46, 74, 52, 128); k.bezierCurveTo(58, 96, 62, 78, 96, 56); k.bezierCurveTo(112, 72, 138, 76, 146, 120); k.bezierCurveTo(156, 70, 140, 34, 100, 34); }, hair);
+    for (let i = 0; i < 46; i++) {
+      const side = i % 2 ? 1 : -1, ex = 100 + side * (40 + rnd(i) * 20);
+      line(k => { k.moveTo(100 - 4 + rnd(i + 3) * 8, 40 + rnd(i + 4) * 14); k.bezierCurveTo(100 + side * 36, 48, ex + side * 6, 90, ex - side * rnd(i + 1) * 8, 120 + rnd(i + 2) * 84); }, i % 7 === 0 ? 'rgba(170,130,100,.35)' : hair, .8 + rnd(i + 5));
+    }
+    line(k => { k.moveTo(66, 70); k.quadraticCurveTo(90, 42, 128, 52); }, 'rgba(255,230,200,.18)', 5);
+    for (let i = 0; i < 24; i++) line(k => { const px = rnd(i + 9) * 200, py = rnd(i + 11) * 260; k.moveTo(px, py); k.lineTo(px + rnd(i) * 9 - 4, py + rnd(i + 2) * 16); }, 'rgba(225,205,160,.13)', .7);
+    vignette(0, 0, 200, 260, .65); grain(0, 0, 200, 260, 700, .06);
+    c.restore();
+  }
+
+  /* ---------- 전신 인물. (x,y)=발, h=키 ---------- */
+  function figure(x, y, h, o = {}) {
+    const s = h / 200, coat = o.coat || '#38303a', hair = o.hair || '#140d0e', skin = o.skin || '#c9a08a', back = o.back, rim = o.rim || 'rgba(255,215,160,.5)';
+    c.save(); c.translate(x, y); c.scale(s * (o.flip ? -1 : 1), s);
+    ell(0, 0, 36, 6, 'rgba(0,0,0,.45)');
+    for (const lx of [-12, 5]) { shape(k => { k.moveTo(lx, -76); k.lineTo(lx + 11, -76); k.lineTo(lx + 9, -6); k.lineTo(lx + 2, -6); }, o.leg || '#8a6a60'); ell(lx + 6, -4, 8, 4, '#160e10'); }
+    const body = k => { k.moveTo(-14, -158); k.quadraticCurveTo(0, -166, 14, -158); k.quadraticCurveTo(26, -152, 24, -126); k.lineTo(17, -116); k.quadraticCurveTo(21, -90, 29, -62); k.quadraticCurveTo(0, -54, -29, -62); k.quadraticCurveTo(-21, -90, -17, -116); k.lineTo(-24, -126); k.quadraticCurveTo(-26, -152, -14, -158); };
+    shape(body, lin(-28, -150, 30, -70, coat, '#0d0a10'));
+    for (const m of [-1, 1]) { line(k => { k.moveTo(m * 19, -150); k.quadraticCurveTo(m * 29, -118, m * 24, -86); }, coat, 9); ell(m * 24, -80, 4, 7, skin); }
+    line(k => { k.moveTo(-23, -150); k.quadraticCurveTo(-27, -100, -29, -63); }, rim, 1.6);
+    fill(-5, -170, 10, 12, skin);
+    ell(0, -181, 14, 17, skin);
+    if (back) { shape(k => { k.moveTo(0, -200); k.bezierCurveTo(-22, -198, -18, -170, -20, -138); k.quadraticCurveTo(0, -128, 20, -138); k.bezierCurveTo(18, -170, 22, -198, 0, -200); }, hair); }
+    else {
+      glow(8, -176, 16, 'rgba(70,30,30,.5)');
+      for (const ex of [-5, 5]) { ell(ex, -182, 3, 1.5, '#e8ded4'); ell(ex, -182, 1.4, 1.5, '#140a0a'); line(k => { k.moveTo(ex - 4, -187); k.quadraticCurveTo(ex, -189, ex + 4, -187); }, '#3a2420', 1); }
+      line(k => { k.moveTo(1, -180); k.lineTo(2, -174); }, 'rgba(100,55,45,.8)', 1); line(k => { k.moveTo(-4, -170); k.quadraticCurveTo(0, -168.5, 4, -170); }, '#7c343a', 1.8);
+      shape(k => { k.moveTo(0, -201); k.bezierCurveTo(-21, -199, -17, -170, -19, -148); k.lineTo(-12, -150); k.bezierCurveTo(-12, -176, -12, -188, 2, -194); k.bezierCurveTo(8, -186, 13, -184, 13, -150); k.lineTo(20, -148); k.bezierCurveTo(18, -172, 22, -199, 0, -201); }, hair);
+    }
+    line(k => { k.moveTo(-10, -197); k.quadraticCurveTo(-18, -186, -17, -166); }, rim, 1.4);
+    c.restore();
+  }
+
+  /* ---------- 삽화 640×480 ---------- */
+  const sky = (top, mid, low, h = 330) => fill(0, 0, 640, 480, lin(0, 0, 0, h, top, mid, low));
+  const trees = (base, col, n, hmin, hvar, seed) => { for (let i = 0; i < n; i++) { const x = (i + rnd(seed + i)) * 660 / n - 20, th = hmin + rnd(seed + i + 40) * hvar; for (let j = 0; j < 5; j++) shape(k => { const y = base - th + j * th * .17; k.moveTo(x, y); k.lineTo(x + 8 + j * 5, y + th * .3); k.lineTo(x - 8 - j * 5, y + th * .3); }, col); fill(x - 2, base - th * .2, 4, th * .2, col); } };
+  const planks = (y, col) => { fill(0, y, 640, 480 - y, lin(0, y, 0, 480, col, '#0d0807')); for (let i = -8; i <= 8; i++) line(k => { k.moveTo(320 + i * 34, y); k.lineTo(320 + i * 120, 480); }, 'rgba(0,0,0,.45)', 1.5); };
+  const roomDoor = (x, y, w, h, num) => {
+    fill(x - 9, y - 9, w + 18, h + 9, '#22140e'); fill(x, y, w, h, lin(x, 0, x + w, 0, '#5a3824', '#2c1a10'));
+    for (const [py, ph] of [[.08, .36], [.52, .4]]) { fill(x + w * .14, y + h * py, w * .72, h * ph, 'rgba(0,0,0,.28)'); line(k => k.rect(x + w * .14, y + h * py, w * .72, h * ph), 'rgba(255,215,160,.16)', 2); }
+    ell(x + w * .84, y + h * .54, 7, 7, '#c9a24e'); ell(x + w * .84 - 2, y + h * .54 - 2, 2, 2, '#ffe9a8');
+    if (num) { fill(x + w / 2 - 17, y + h * .22, 34, 28, lin(0, y + h * .22, 0, y + h * .22 + 28, '#d9b45a', '#8a6a2a')); c.fillStyle = '#2a160c'; c.font = 'bold 20px serif'; c.textAlign = 'center'; c.fillText(num, x + w / 2, y + h * .22 + 21); }
+  };
+  const scenes = {
+    checkin(o) {
+      fill(0, 0, 640, 480, lin(0, 0, 0, 330, '#1c1620', '#3a2a2a'));
+      for (let i = 0; i < 17; i++) fill(i * 40, 0, 2, 330, 'rgba(0,0,0,.22)');
+      planks(330, '#4a2e20');
+      for (let i = 0; i < 4; i++) for (let j = 0; j < 2; j++) { ell(70 + i * 34, 90 + j * 48, 4, 4, '#b89a5a'); line(k => { k.moveTo(70 + i * 34, 93 + j * 48); k.lineTo(70 + i * 34, 112 + j * 48); }, '#8a7040', 3); }
+      figure(400, 312, 236, { coat: '#0e0b0e', skin: '#6a5048', hair: '#000' });
+      fill(385, 130, 60, 40, 'rgba(0,0,0,.6)');
+      shape(k => { k.moveTo(170, 262); k.lineTo(520, 262); k.lineTo(545, 290); k.lineTo(145, 290); }, '#6a442c');
+      fill(150, 290, 390, 110, lin(0, 290, 0, 400, '#3a2418', '#160d08'));
+      shape(k => { k.moveTo(300, 262); k.lineTo(344, 266); k.lineTo(390, 262); k.lineTo(398, 284); k.lineTo(344, 288); k.lineTo(294, 284); }, '#ded2b4');
+      for (let i = 0; i < 4; i++) line(k => { k.moveTo(304, 268 + i * 4.5); k.lineTo(336 - (i ? 8 : 0), 268 + i * 4.5); }, '#4a3a30', 1);
+      line(k => { k.moveTo(352, 270); k.lineTo(380, 270); }, 'rgba(120,30,40,.8)', 2);
+      glow(470, 210, 190, 'rgba(255,190,100,.42)'); fill(468, 228, 5, 36, '#3a2a20'); shape(k => { k.moveTo(450, 230); k.lineTo(492, 230); k.lineTo(482, 204); k.lineTo(460, 204); }, '#c98a3a');
+      figure(200, 462, 250, { back: true, coat: '#6a2a30' });
+      figure(290, 466, 240, { back: true, coat: '#2e3a52', hair: '#3a2016' });
+    },
+    lock() {
+      fill(0, 0, 640, 480, lin(0, 0, 640, 0, '#1a1216', '#2e2024', '#100a0e'));
+      for (let i = 0; i < 20; i++) fill(i * 34, 0, 1.5, 480, 'rgba(255,220,180,.05)');
+      roomDoor(180, 30, 230, 420, '2');
+      glow(295, 456, 120, 'rgba(255,170,70,.85)', 2.2); fill(182, 446, 226, 6, '#ffcf80');
+      fill(0, 452, 640, 28, '#0b0708');
+      shape(k => { k.moveTo(640, 300); k.bezierCurveTo(560, 290, 500, 270, 450, 262); k.quadraticCurveTo(420, 250, 390, 258); k.quadraticCurveTo(378, 266, 392, 272); k.lineTo(416, 276); k.quadraticCurveTo(394, 286, 402, 296); k.quadraticCurveTo(430, 300, 450, 306); k.bezierCurveTo(500, 330, 570, 380, 640, 400); }, lin(390, 250, 640, 390, '#c49880', '#3a241e'));
+      for (let i = 0; i < 3; i++) line(k => { k.moveTo(404 + i * 6, 280 + i * 6); k.quadraticCurveTo(430, 282 + i * 8, 450, 290 + i * 8); }, 'rgba(60,28,22,.55)', 2);
+      line(k => { k.moveTo(372, 258); k.lineTo(394, 262); }, '#d9b45a', 7); line(k => k.arc(366, 256, 9, 0, 7), '#d9b45a', 4);
+      shape(k => { k.moveTo(560, 290); k.lineTo(640, 270); k.lineTo(640, 430); k.lineTo(575, 390); }, '#14100f');
+      c.fillStyle = '#ff6a5a'; c.font = 'bold 40px monospace'; c.textAlign = 'center'; glow(530, 90, 70, 'rgba(255,60,50,.25)'); c.fillText('02:15', 530, 104);
+    },
+    leave(o) {
+      fill(0, 0, 640, 480, '#120d12');
+      shape(k => { k.moveTo(0, 0); k.lineTo(250, 110); k.lineTo(250, 320); k.lineTo(0, 480); }, lin(0, 0, 250, 0, '#171016', '#2c2730'));
+      shape(k => { k.moveTo(640, 0); k.lineTo(390, 110); k.lineTo(390, 320); k.lineTo(640, 480); }, lin(390, 0, 640, 0, '#343040', '#140f16'));
+      shape(k => { k.moveTo(0, 480); k.lineTo(250, 320); k.lineTo(390, 320); k.lineTo(640, 480); }, lin(0, 320, 0, 480, '#35303c', '#100b0c'));
+      fill(250, 110, 140, 210, lin(0, 110, 0, 320, '#2a3a66', '#8d9cc4')); trees(320, '#10172c', 7, 40, 60, 3);
+      fill(236, 96, 14, 228, '#1c120e'); fill(390, 96, 14, 228, '#1c120e'); fill(236, 96, 168, 14, '#1c120e');
+      glow(320, 260, 220, 'rgba(120,150,220,.28)');
+      figure(330, 352, 170, { back: true, coat: o.hidden ? '#07060a' : '#c4685a', hair: o.hidden ? '#000' : '#4a281c', leg: o.hidden ? '#07060a' : '#8a6a60', rim: 'rgba(170,190,255,.8)' });
+      fill(352, 310, 34, 40, '#2a1c18'); line(k => { k.moveTo(360, 310); k.lineTo(360, 296); k.lineTo(378, 296); k.lineTo(378, 310); }, '#2a1c18', 4);
+      for (let h = 0; h < 3; h++) { const px = 90 + h * 34, py = 200 + h * 46; ell(px, py, 11, 14, 'rgba(210,215,230,.13)', -.3); for (let f = -2; f <= 2; f++) line(k => { k.moveTo(px + f * 5, py - 8); k.lineTo(px + f * 8 - 3, py - 30 + Math.abs(f) * 5); }, 'rgba(210,215,230,.13)', 4); }
+      line(k => { k.moveTo(530, 40); k.lineTo(512, 120); k.lineTo(528, 170); k.lineTo(505, 260); k.moveTo(512, 120); k.lineTo(480, 160); }, 'rgba(0,0,0,.7)', 2.5);
+    },
+    screen() {
+      fill(0, 0, 640, 480, '#08090f');
+      glow(320, 180, 380, 'rgba(90,140,200,.30)');
+      fill(140, 40, 360, 250, '#15171c'); fill(154, 54, 332, 222, lin(0, 54, 0, 276, '#dfe8ee', '#a9bccb'));
+      c.textAlign = 'left'; c.fillStyle = '#26303a'; c.font = 'bold 17px sans-serif'; c.fillText('검수 대기 1건', 174, 86);
+      c.fillStyle = '#c98a1a'; c.fillText('★☆☆☆☆  0.5', 174, 114);
+      c.fillStyle = '#26303a'; c.font = '16px sans-serif'; ['“제가 내일 떠나면 아무도 몰라요.', ' 이 글 보는 분, 두드려 주세요.”'].forEach((t, i) => c.fillText(t, 174, 148 + i * 24));
+      fill(372, 226, 96, 34, '#b23a44'); c.fillStyle = '#fff'; c.font = 'bold 16px sans-serif'; c.textAlign = 'center'; c.fillText('삭 제', 420, 249);
+      shape(k => { k.moveTo(420, 244); k.lineTo(420, 268); k.lineTo(427, 262); k.lineTo(433, 274); k.lineTo(438, 271); k.lineTo(432, 260); k.lineTo(441, 259); }, '#101010');
+      fill(300, 290, 40, 36, '#101216'); fill(250, 324, 140, 8, '#1a1c22'); planks(332, '#2a1e1c');
+      shape(k => { k.moveTo(180, 380); k.lineTo(460, 380); k.lineTo(486, 440); k.lineTo(154, 440); }, '#1a1c24');
+      for (let r = 0; r < 4; r++) for (let i = 0; i < 13; i++) fill(190 + i * 20 - r * 6 + rnd(i) * 2, 388 + r * 13, 16 + r, 8, '#2c303c');
+      for (const m of [-1, 1]) { const hx = 320 + m * 80; shape(k => { k.moveTo(hx - 24, 480); k.quadraticCurveTo(hx - 34, 430, hx - 18, 414); k.lineTo(hx + 18, 414); k.quadraticCurveTo(hx + 34, 430, hx + 26, 480); }, lin(hx, 400, hx, 480, '#8a7470', '#241a1c')); for (let f = -2; f <= 1; f++) line(k => { k.moveTo(hx + f * 11 + 5, 424); k.quadraticCurveTo(hx + f * 12 + 5, 404, hx + f * 13 + 5, 396); }, '#8a7470', 8); }
+      fill(70, 350, 44, 52, '#3a2e34'); c.fillStyle = '#e8c468'; c.font = 'bold 15px sans-serif'; c.fillText('300원', 92, 420);
+    },
+    dawn(o) {
+      sky('#1b2447', '#a4647a', '#ffcf8a');
+      glow(420, 280, 260, 'rgba(255,220,150,.75)'); ell(420, 292, 34, 34, '#fff1c4');
+      trees(330, '#3a3050', 17, 80, 70, 11); trees(350, '#201a30', 11, 120, 90, 29);
+      fill(0, 340, 640, 140, lin(0, 340, 0, 480, '#4a3440', '#140d14'));
+      fill(40, 120, 240, 240, lin(40, 0, 280, 0, '#241a22', '#4a3236')); shape(k => { k.moveTo(20, 132); k.lineTo(160, 52); k.lineTo(302, 132); }, '#170f16');
+      for (const [x, y] of [[62, 150], [222, 150], [62, 240]]) { fill(x, y, 38, 46, '#0c0a14'); fill(x + 18, y, 3, 46, '#4a3236'); }
+      fill(150, 232, 74, 128, '#ffd99a'); glow(187, 300, 130, 'rgba(255,200,120,.55)');
+      shape(k => { k.moveTo(224, 232); k.lineTo(252, 222); k.lineTo(252, 374); k.lineTo(224, 360); }, '#1c1014');
+      shape(k => { k.moveTo(152, 360); k.lineTo(224, 360); k.lineTo(470, 480); k.lineTo(250, 480); }, 'rgba(255,205,140,.17)');
+      if (o.two) { figure(322, 440, 190, { back: true, coat: '#c4685a', hair: '#4a281c' }); figure(392, 438, 184, { back: true, coat: '#e6e0d6', leg: '#c0a89c' }); line(k => { k.moveTo(345, 364); k.quadraticCurveTo(358, 376, 370, 364); }, '#c9a08a', 6); }
+      else { figure(340, 440, 195, { back: true, coat: '#c4685a', hair: '#4a281c' }); ell(92, 263, 7, 9, 'rgba(235,230,225,.55)'); shape(k => { k.moveTo(82, 286); k.lineTo(92, 270); k.lineTo(102, 286); }, 'rgba(235,230,225,.4)'); }
+    },
+    bedroom() {
+      fill(0, 0, 640, 480, lin(0, 0, 640, 480, '#141a2a', '#0a0a12'));
+      planks(360, '#1c1824');
+      fill(40, 50, 110, 150, lin(0, 50, 0, 200, '#273660', '#10182e')); fill(93, 50, 4, 150, '#08080e'); fill(40, 122, 110, 4, '#08080e');
+      shape(k => { k.moveTo(40, 200); k.lineTo(150, 200); k.lineTo(330, 480); k.lineTo(130, 480); }, 'rgba(110,140,220,.10)');
+      glow(450, 190, 150, 'rgba(120,130,160,.22)');
+      for (const [dx, dy, s] of [[0, 0, 1.25], [68, 66, .9]]) { const px = 436 + dx, py = 176 + dy; glow(px, py, 62 * s, 'rgba(0,0,0,.6)'); ell(px, py, 20 * s, 27 * s, lin(px - 20, py - 27, px + 20, py + 27, '#7a7c90', '#2a2a38'), -.15); for (let f = -2; f <= 2; f++) line(k => { k.moveTo(px + f * 8 * s, py - 18 * s); k.quadraticCurveTo(px + f * 13 * s, py - 44 * s, px + f * 15 * s, py - (66 - Math.abs(f) * 13) * s); }, '#5c5e72', 7 * s); }
+      line(k => { k.moveTo(436, 215); k.lineTo(420, 260); k.lineTo(434, 290); k.lineTo(415, 350); k.moveTo(420, 260); k.lineTo(390, 285); }, 'rgba(0,0,0,.75)', 2.5);
+      fill(60, 330, 270, 70, lin(0, 330, 0, 400, '#38304a', '#171220')); fill(60, 300, 30, 110, '#1c1420');
+      figure(240, 420, 180, { coat: '#27232f', hair: '#1a0f0c', skin: '#6a6478', rim: 'rgba(140,165,255,.6)' });
+      fill(555, 320, 66, 80, '#161018'); c.fillStyle = '#ff5a4a'; c.font = 'bold 22px monospace'; c.textAlign = 'center'; glow(588, 310, 46, 'rgba(255,50,40,.35)'); c.fillText('02:15', 588, 316);
+    },
+    notice() {
+      fill(0, 0, 640, 480, lin(0, 0, 640, 0, '#2a2e30', '#3c4040', '#181a1c'));
+      fill(0, 440, 640, 40, '#101112'); glow(320, 0, 330, 'rgba(210,230,200,.28)');
+      fill(170, 40, 300, 400, lin(170, 0, 470, 0, '#4a4e56', '#26292f')); line(k => k.rect(170, 40, 300, 400), '#0c0d10', 6);
+      c.fillStyle = '#c9ccd0'; c.font = 'bold 22px serif'; c.textAlign = 'center'; c.fillText('304', 320, 84); ell(432, 260, 10, 10, '#9a9ea8'); fill(412, 200, 36, 46, '#1a1c22');
+      c.save(); c.translate(320, 250); c.rotate(-.035); fill(-106, -140, 212, 270, lin(-100, -140, 100, 130, '#e8ddc0', '#bfae8c'));
+      for (const [x, y] of [[-106, -140], [62, -140]]) fill(x, y - 6, 44, 16, 'rgba(230,220,180,.55)');
+      c.fillStyle = '#2a1a18'; c.font = 'bold 19px serif'; c.fillText('객실 이용 안내', 0, -104); fill(-84, -92, 168, 2, '#8a2030'); c.font = '14px serif';
+      ['1. 체크인 시각은 02:15입니다.', '2. 벽의 소리는 배관입니다.', '3. 두드려 주지 마십시오.', '4. 불편 후기는 관리자가', '    직접 삭제합니다.'].forEach((t, i) => { c.textAlign = 'left'; c.fillText(t, -84, -60 + i * 28); });
+      c.textAlign = 'right'; c.font = 'bold 15px serif'; c.fillStyle = '#8a2030'; c.fillText('신임 관리자  (나)', 88, 104); c.restore();
+      ell(262, 392, 13, 7, 'rgba(10,20,30,.55)'); ell(286, 442, 30, 9, 'rgba(10,20,30,.55)');
+    },
+    ticket(o) {
+      fill(0, 0, 640, 480, lin(0, 0, 640, 480, '#35405e', '#8a5a5c', '#2a1a1e'));
+      glow(520, 70, 300, 'rgba(255,205,140,.55)');
+      for (let i = 0; i < 40; i++) glow(rnd(i) * 640, rnd(i + 7) * 480, 8 + rnd(i + 3) * 22, 'rgba(255,220,170,.10)');
+      c.save(); c.translate(318, 218); c.rotate(-.09);
+      fill(-212, -112, 440, 240, 'rgba(0,0,0,.3)'); fill(-220, -122, 440, 240, lin(-220, -120, 220, 120, '#f0e4c4', '#cdb98e'));
+      for (let i = 0; i < 14; i++) ell(144, -116 + i * 17.5, 2.5, 2.5, '#6a5440');
+      c.fillStyle = '#3a2a24'; c.textAlign = 'left';
+      if (o.back) {
+        c.font = '30px "Gowun Batang",cursive'; c.fillStyle = '#2c3a6a'; c.fillText('엄마 생일. 늦지 말기.', -180, -30);
+        c.font = '28px "Gowun Batang",cursive'; c.fillStyle = '#7a2a30'; c.fillText('늦지 않았어.', -160, 44); c.fillText('— 서윤', 30, 86);
+        line(k => { k.moveTo(-182, -10); k.quadraticCurveTo(-30, 0, 120, -16); }, 'rgba(44,58,106,.5)', 2);
+      } else {
+        c.font = 'bold 26px serif'; c.fillText('시외버스 승차권', -190, -72); fill(-190, -58, 310, 3, '#8a2030');
+        c.font = '22px serif'; c.fillText('첫 차  06:10', -190, -16); c.fillText('출발  숲입구', -190, 24); c.fillText('2023. 01. 21.', -190, 64);
+        c.font = '15px monospace'; c.fillText('No. 0215-02', -190, 100); c.save(); c.translate(182, 0); c.rotate(Math.PI / 2); c.textAlign = 'center'; c.font = 'bold 18px serif'; c.fillText('1인 · 미사용', 0, 6); c.restore();
+      }
+      grain(-220, -122, 440, 240, 1300, .08); c.restore();
+      shape(k => { k.moveTo(40, 480); k.bezierCurveTo(70, 370, 120, 320, 170, 296); k.quadraticCurveTo(232, 272, 240, 296); k.quadraticCurveTo(244, 316, 196, 338); k.quadraticCurveTo(170, 390, 190, 480); }, lin(60, 300, 240, 440, '#e0b49a', '#6a4036'));
+      ell(222, 296, 13, 8, 'rgba(255,230,220,.55)', -.5);
+    },
+    bus() {
+      sky('#24325c', '#c8808a', '#ffdaa0', 290); glow(120, 270, 240, 'rgba(255,225,160,.8)'); ell(120, 282, 30, 30, '#fff3cc');
+      for (const [y, col, amp] of [[268, '#6a5270', 40], [296, '#43364e', 30], [322, '#27202e', 18]]) shape(k => { k.moveTo(0, 480); for (let x = 0; x <= 640; x += 40) k.lineTo(x, y - rnd(x + y) * amp); k.lineTo(640, 480); }, col);
+      shape(k => { k.moveTo(0, 390); k.lineTo(640, 360); k.lineTo(640, 480); k.lineTo(0, 480); }, lin(0, 360, 0, 480, '#3a3038', '#14101a'));
+      line(k => { k.moveTo(0, 440); k.lineTo(640, 408); }, 'rgba(255,230,180,.45)', 3);
+      glow(250, 360, 150, 'rgba(255,230,170,.45)', 1.6);
+      c.fillStyle = lin(0, 210, 0, 370, '#e4d8c4', '#7a7078'); c.beginPath(); c.roundRect(290, 212, 320, 158, [30, 14, 8, 8]); c.fill();
+      for (let i = 0; i < 5; i++) { fill(332 + i * 52, 234, 44, 54, lin(0, 234, 0, 288, '#ffe9b0', '#b87a50')); if (i === 2) { ell(440, 262, 9, 11, '#3a2a30'); fill(428, 272, 24, 16, '#3a2a30'); } }
+      fill(294, 236, 26, 104, '#ffe0a0'); fill(290, 312, 320, 9, '#a03a44'); for (const x of [348, 548]) { ell(x, 372, 24, 24, '#100c12'); ell(x, 372, 10, 10, '#6a6470'); } ell(294, 352, 6, 8, '#fff6d0');
+      fill(128, 250, 5, 180, '#14101a'); ell(130, 246, 24, 24, '#1c3a6a'); c.fillStyle = '#fff'; c.font = 'bold 15px sans-serif'; c.textAlign = 'center'; c.fillText('첫차', 130, 251);
+      figure(196, 434, 160, { coat: '#c4685a', hair: '#4a281c', rim: 'rgba(255,220,160,.9)' });
+    },
+    ride() {
+      fill(0, 0, 640, 480, '#16101a');
+      c.save(); c.beginPath(); c.roundRect(70, 50, 500, 300, 36); c.clip();
+      sky('#5a78b0', '#f0b090', '#ffe4ae', 300); glow(430, 220, 220, 'rgba(255,240,190,.9)');
+      for (const [y, col, a] of [[235, '#8a7a96', 34], [272, '#6a6a5a', 22], [305, '#b08a50', 10]]) shape(k => { k.moveTo(70, 360); for (let x = 70; x <= 600; x += 30) k.lineTo(x, y - rnd(x * 2 + y) * a); k.lineTo(600, 360); }, col);
+      for (let i = 0; i < 26; i++) fill(rnd(i + 60) * 640, 270 + rnd(i + 61) * 70, 30 + rnd(i) * 90, 2, 'rgba(255,240,200,.3)');
+      shape(k => { k.moveTo(130, 50); k.lineTo(190, 50); k.lineTo(90, 350); k.lineTo(70, 350); }, 'rgba(255,255,255,.14)');
+      c.restore();
+      line(k => k.roundRect(70, 50, 500, 300, 36), '#4a3a44', 16);
+      /* 창가의 옆얼굴 */
+      shape(k => { k.moveTo(90, 480); k.bezierCurveTo(96, 400, 140, 372, 176, 360); k.lineTo(180, 328); k.bezierCurveTo(140, 310, 128, 270, 134, 230); k.bezierCurveTo(140, 160, 230, 138, 272, 190); k.bezierCurveTo(286, 208, 286, 224, 284, 236); k.quadraticCurveTo(292, 252, 304, 266); k.quadraticCurveTo(302, 274, 288, 275); k.lineTo(289, 286); k.quadraticCurveTo(283, 290, 288, 295); k.quadraticCurveTo(284, 301, 283, 306); k.quadraticCurveTo(286, 328, 262, 333); k.lineTo(236, 332); k.lineTo(244, 366); k.bezierCurveTo(300, 384, 330, 420, 340, 480); }, lin(130, 0, 310, 0, '#1a0f14', '#2e1a1c', '#8a5648'));
+      line(k => { k.moveTo(272, 190); k.bezierCurveTo(286, 208, 286, 224, 284, 236); k.quadraticCurveTo(292, 252, 304, 266); k.quadraticCurveTo(302, 274, 288, 275); k.lineTo(289, 286); k.quadraticCurveTo(283, 290, 288, 295); k.quadraticCurveTo(284, 301, 283, 306); k.quadraticCurveTo(286, 328, 262, 333); }, '#ffd8a0', 2.5);
+      shape(k => { k.moveTo(266, 200); k.bezierCurveTo(230, 150, 130, 160, 124, 250); k.bezierCurveTo(120, 320, 100, 370, 128, 400); k.bezierCurveTo(180, 390, 190, 330, 196, 290); k.bezierCurveTo(206, 240, 240, 236, 266, 200); }, '#160c0e');
+      line(k => { k.moveTo(262, 252); k.quadraticCurveTo(271, 256, 279, 251); }, '#140a0c', 2.5);
+      line(k => { k.moveTo(272, 255); k.quadraticCurveTo(268, 280, 272, 300); }, 'rgba(220,235,255,.65)', 2);
+      glow(330, 290, 130, 'rgba(255,200,130,.22)');
+    },
+    home() {
+      fill(0, 0, 640, 480, lin(0, 0, 0, 480, '#6a5a70', '#2a1e24'));
+      planks(400, '#5a4440');
+      fill(196, 60, 250, 340, '#ffe6b4'); glow(320, 240, 330, 'rgba(255,215,140,.6)');
+      fill(240, 280, 160, 10, '#7a4a30'); fill(250, 290, 8, 90, '#5a3422'); fill(382, 290, 8, 90, '#5a3422');
+      fill(288, 246, 64, 34, '#f4ece0'); fill(288, 262, 64, 5, '#c4685a'); for (let i = 0; i < 5; i++) { fill(296 + i * 12, 228, 3, 18, '#7a8ab0'); glow(297.5 + i * 12, 222, 11, 'rgba(255,170,40,.95)'); ell(297.5 + i * 12, 222, 2, 4, '#fff8d0'); }
+      figure(390, 392, 236, { coat: '#8a7a6a', hair: '#6a605c', skin: '#c9a08a', rim: 'rgba(255,240,200,.9)' });
+      shape(k => { k.moveTo(196, 60); k.lineTo(112, 36); k.lineTo(112, 440); k.lineTo(196, 400); }, lin(112, 0, 196, 0, '#3a2420', '#8a5a3c'));
+      line(k => k.rect(196, 60, 250, 340), '#2a1812', 12);
+      figure(182, 474, 270, { back: true, coat: '#c4685a', hair: '#4a281c', rim: 'rgba(255,225,160,.95)' });
+    },
+    register(o) {
+      fill(0, 0, 640, 480, lin(0, 0, 640, 480, '#4a2e22', '#1a0e0a'));
+      for (let i = 0; i < 12; i++) line(k => { k.moveTo(0, i * 44); k.bezierCurveTo(200, i * 44 + 16, 420, i * 44 - 14, 640, i * 44 + 6); }, 'rgba(0,0,0,.3)', 2);
+      glow(470, 60, 380, 'rgba(255,210,140,.42)');
+      fill(66, 60, 520, 350, 'rgba(0,0,0,.35)'); fill(56, 48, 528, 350, '#2a1614');
+      fill(66, 56, 253, 334, lin(66, 0, 319, 0, '#d8c8a0', '#efe2c0', '#b9a67e')); fill(321, 56, 253, 334, lin(321, 0, 574, 0, '#b9a67e', '#f0e4c4', '#dccca4'));
+      c.fillStyle = '#3a2a22'; c.textAlign = 'left'; c.font = 'bold 18px serif'; c.fillText('투숙객 명부', 92, 92);
+      for (let i = 0; i < 9; i++) { fill(86, 112 + i * 30, 214, 1, '#8a7a60'); fill(340, 112 + i * 30, 214, 1, '#8a7a60'); }
+      c.font = '16px "Gowun Batang",serif'; c.fillText('2호  02:15  한서윤', 92, 136); c.fillText('2호  02:15  나', 92, 166); c.fillText(o.next ? '체크아웃  02:16  두 사람' : '체크아웃  ——', 92, 196);
+      if (o.next) { c.fillStyle = '#7a1c28'; c.fillText('예약  02:15  2호', 348, 136); c.fillText('예약자 : 사장', 348, 166); }
+      grain(66, 56, 508, 334, 1500, .07);
+      line(k => { k.moveTo(440, 440); k.lineTo(590, 330); }, '#161018', 11); line(k => { k.moveTo(440, 440); k.lineTo(424, 452); }, '#d9b45a', 5);
+    }
+  };
+  function scene(key, opt = {}) {
+    scenes[key](opt);
+    vignette(0, 0, 640, 480, .6); grain(0, 0, 640, 480, 3200, .05);
+  }
+  return { use, bust, figure, scene };
+})();
+
+/* 삽화는 한 번만 그려 두고 다시 쓴다 */
+const PAINTED = {};
+function painted(key, opt = {}) {
+  const id = key + JSON.stringify(opt);
+  if (!PAINTED[id]) { const cv = document.createElement('canvas'); cv.width = 1280; cv.height = 960; const x = cv.getContext('2d'); x.setTransform(2, 0, 0, 2, 0, 0); Paint.use(x); Paint.scene(key, opt); PAINTED[id] = cv; }
+  return PAINTED[id];
+}
+</script>
+<script>
+/* ================= DATA: 방 · 물건 · 사건 · 대사 =================
+   물건: [x, y, w, d] 타일 좌표. y=-1 은 뒤쪽 벽, y=h 는 앞쪽 벽, x=-1/w 는 옆벽.
+   사건 함수는 g(엔진이 주는 API)만 사용한다. 상태는 g.S 한 곳에만 저장. */
+const ROOMS = {
+  lobby: {
+    name: '접수실', w: 11, h: 6, floor: ['#6b4634', '#5d3b2c'], tile: false, paper: ['#4d3a4a', '#59445a'],
+    rug: [3, 2.6, 5, 2.6, '#6e2f3a'], lights: [[6.6, 1, 150], [1.5, -1, 80]],
+    objects: [
+      { id: 'front', at: [1, 6], kind: 'gap' },
+      { id: 'office', at: [0, -1], wall: 'door', door: ['office', 3, 3, 3], opt: { color: '#3d4a42', label: '관' }, locked: 'officeKey' },
+      { id: 'map', at: [5, -1], wall: 'plan' },
+      { id: 'clock', at: [1, -1], wall: 'clock' },
+      { id: 'phone', at: [3, -1], wall: 'phone' },
+      { id: 'rack', at: [7, -1], wall: 'keyrack' },
+      { id: 'toHall', at: [9, -1], wall: 'door', door: ['hall', 1, 2, 0] },
+      { id: 'desk', at: [5, 1, 3, 1], prop: 'desk' },
+      { id: 'sofa', at: [0, 3, 2, 1], prop: 'sofa' },
+      { id: 'plant', at: [10, 0], prop: 'plant' },
+      { id: 'plant2', at: [10, 5], prop: 'plant' }
+    ]
+  },
+  hall: {
+    name: '복도', w: 12, h: 3, floor: ['#5a3a32', '#4f322c'], tile: false, paper: ['#38505a', '#425b64'],
+    rug: [.3, .7, 11.4, 1.5, '#512b3b'], lights: [[1.5, 0, 90], [5, -.4, 135], [8.5, .5, 90], [11, .3, 80]],
+    objects: [
+      { id: 'toLobby', at: [1, 3], kind: 'gap', door: ['lobby', 9, 0, 0] },
+      { id: 'bathDoor', at: [0, -1], wall: 'door', door: ['bath', 1, 4, 3], opt: { color: '#5d7076' }, locked: 'bathKey' },
+      { id: 'room1Door', at: [3, -1], wall: 'door', door: ['room1', 5, 4, 3], opt: { label: '1' }, locked: 'key1' },
+      { id: 'p0', at: [2, -1], wall: 'portrait', opt: { n: 0 } },
+      { id: 'window', at: [4, -1, 2, 1], wall: 'window' },
+      { id: 'p1', at: [6, -1], wall: 'portrait', opt: { n: 1 } },
+      { id: 'patch', at: [8, -1], wall: 'patch' },
+      { id: 'photo', at: [9, -1], wall: 'photo' },
+      { id: 'roomDoor', at: [11, -1], wall: 'door', door: ['room', 7, 5, 3], opt: { label: '2' }, locked: 'key' }
+    ]
+  },
+  bath: {
+    name: '욕실', w: 7, h: 5, floor: ['#7d909a', '#6b7d88'], tile: true, paper: ['#5b7276', '#66807f'],
+    rug: null, lights: [[3, .2, 120]],
+    objects: [
+      { id: 'toHall', at: [1, 5], kind: 'gap', door: ['hall', 0, 0, 0] },
+      { id: 'mirror', at: [2, -1, 2, 1], wall: 'mirror' },
+      { id: 'sink', at: [2, 0], prop: 'sink' },
+      { id: 'towels', at: [0, -1], wall: 'shelf' },
+      { id: 'tub', at: [4, 2, 3, 2], prop: 'tub' },
+      { id: 'toilet', at: [0, 1], prop: 'toilet' }
+    ]
+  },
+  room: {
+    name: '객실 2호', w: 9, h: 6, floor: ['#70503a', '#634532'], tile: false, paper: ['#5a3d3f', '#68494a'],
+    rug: [2.7, 2.4, 3.6, 2.8, '#3f4a6e'], lights: [[4.4, .2, 130], [1, 2, 60]],
+    objects: [
+      { id: 'toHall', at: [7, 6], kind: 'gap', door: ['hall', 11, 0, 0] },
+      { id: 'window2', at: [3, -1, 2, 1], wall: 'pane' },
+      { id: 'bed', at: [0, 1, 2, 3], prop: 'bed' },
+      { id: 'wardrobe', at: [6, 0, 2, 1], prop: 'wardrobe' },
+      { id: 'writing', at: [3, 0, 2, 1], prop: 'writing' },
+      { id: 'chair', at: [8, 3], prop: 'chair' },
+      { id: 'tclock', at: [5, 0], prop: 'tclock' }
+    ]
+  },
+  secret: {
+    name: '벽 속', w: 5, h: 4, floor: ['#4a3d36', '#40342f'], tile: false, paper: ['#6d5b4e', '#6d5b4e'],
+    rug: null, lights: [[2, 1.5, 85]],
+    objects: [
+      { id: 'out', at: [2, 4], kind: 'gap', door: ['hall', 8, 0, 0] },
+      { id: 't0', at: [0, -1], wall: 'tally', opt: { n: 0 } }, { id: 't1', at: [1, -1], wall: 'tally', opt: { n: 1 } },
+      { id: 't2', at: [3, -1], wall: 'tally', opt: { n: 2 } }, { id: 't3', at: [4, -1], wall: 'tally', opt: { n: 3 } },
+      { id: 'mattress', at: [0, 1, 2, 1], prop: 'mattress' },
+      { id: 'crate', at: [4, 2], prop: 'crate' }
+    ]
+  }
+};
+
+Object.assign(ROOMS, {
+  room1: {
+    name: '객실 1호', w: 7, h: 5, floor: ['#6a5038', '#5f4631'], tile: false, paper: ['#44503f', '#4e5b48'],
+    rug: [2.4, 2, 2.6, 2, '#5c4a2c'], lights: [[3.2, .3, 110]],
+    objects: [
+      { id: 'toHall', at: [5, 5], kind: 'gap', door: ['hall', 3, 0, 0] },
+      { id: 'win1', at: [2, -1, 2, 1], wall: 'pane' },
+      { id: 'bed1', at: [0, 1, 2, 3], prop: 'bed' },
+      { id: 'closet1', at: [5, 0, 2, 1], prop: 'wardrobe' },
+      { id: 'stand', at: [2, 0], prop: 'nightstand' }
+    ]
+  },
+  office: {
+    name: '관리실', w: 7, h: 4, floor: ['#4d5250', '#444a48'], tile: true, paper: ['#46504a', '#505a54'],
+    rug: null, lights: [[2.5, .5, 80]],
+    objects: [
+      { id: 'toLobby', at: [3, 4], kind: 'gap', door: ['lobby', 0, 0, 0] },
+      { id: 'locker', at: [5, 0, 2, 1], prop: 'wardrobe' },
+      { id: 'ledger', at: [0, 1], prop: 'crate' },
+      { id: 'shelf', at: [0, -1], wall: 'shelf' },
+      { id: 'staffDoor', at: [1, -1], wall: 'door', door: ['staff', 5, 4, 3], opt: { color: '#5a5340' }, locked: 'note3' },
+      { id: 'boilerDoor', at: [3, -1], wall: 'door', door: ['boiler', 1, 4, 3], opt: { color: '#56403a' }, locked: 'note3' },
+      { id: 'monitor', at: [4, -1], wall: 'monitor' }
+    ]
+  }
+});
+
+/* 사건 기록장 */
+const EVIDENCE = [
+  ['register', '투숙객 명부', '02:15 체크인 · 2호. 체크아웃 없음.'],
+  ['map', '객실 배치도', '2호 옆에 긁어 지운 방이 하나 있다.'],
+  ['log', '직원 근무일지', '빈 2호에서 온 전화가 직원의 이름을 불렀다.'],
+  ['hair', '1호의 젖은 머리카락', '1호에는 아무도 묵지 않았다.'],
+  ['slip', '배수구의 쪽지', '“문을 열어주지 마. 노크가 세 번 울려도.”'],
+  ['mirrorB', '욕실 거울의 문장', '체크아웃하지 않은 손님이 나를 안다.'],
+  ['receipt', '2호 숙박 영수증', '2인 숙박. 명부에는 한 명뿐.'],
+  ['twins', '훼손된 사진', '여자 둘. 한 사람의 얼굴만 긁혀 있다.']
+];
+const found = S => EVIDENCE.filter(e => S.f[e[0]]).length;
+
+const NOTES = {
+  note1: '“밤마다 복도 벽에서 누가 두드려요.”',
+  note2: '“사장님은 배관 소리래요. 배관은 ‘살려 주세요’라고 하지 않아요.”',
+  note3: '“제가 내일 떠나면 아무도 몰라요. 이 글 보는 분, 두드려 주세요.”'
+};
+const KNOCKS = [3, 1, 2];
+const notes = S => ['note1', 'note2', 'note3'].filter(k => S.f[k]).length;
+const ITEMS = {
+  key1: { name: '1호 열쇠', flag: 'key1', desc: '열쇠걸이 첫째 고리에 있던 것.' },
+  drawerKey: { name: '작은 서랍 열쇠', flag: 'drawerKey', desc: '1호 옷장 속 코트 주머니에 있었다.', done: 'log' },
+  hanger: { name: '철사 옷걸이', flag: 'hanger', desc: '끝을 구부리면 좁은 틈에 넣을 수 있다.', done: 'key' },
+  bathKey: { name: '욕실 열쇠', flag: 'bathKey', desc: '1호 베개 밑. 방금까지 누가 베고 있었던 것처럼 따뜻했다.' },
+  valve: { name: '수도 손잡이', flag: 'valve', desc: '변기 물통 안에 누가 숨겨 두었다.', done: 'steam' },
+  key: { name: '2호 열쇠', flag: 'key', desc: '배수구에서 건졌다. 긴 머리카락이 감겨 있다.' },
+  officeKey: { name: '관리실 열쇠', flag: 'officeKey', desc: '‘관’이라고 새겨져 있다.' },
+  note1: { name: '후기 첫째 장', flag: 'note1', desc: NOTES.note1 },
+  note2: { name: '후기 둘째 장', flag: 'note2', desc: NOTES.note2 },
+  note3: { name: '후기 셋째 장', flag: 'note3', desc: NOTES.note3 },
+  ticket: { name: '첫차 버스표', flag: 'ticket', desc: '사라진 다음 날 아침의 표. 뒷면: “엄마 생일. 늦지 말기.”' }
+};
+function goal(S) {
+  const f = S.f;
+  if (f.chaseDone) {
+    if (!f.heard) return '접수실의 전화를 받자';
+    if (!f.opened) return '들은 대로 두드릴 곳을 찾자';
+    if (!f.note3) return '벽 속을 살펴보자';
+    const left = remaining(S);
+    if (left.length) return '남은 조사 · ' + left.join(' · ');
+    if (fullStory(S) && !NEEDED.every(d => f[d])) return '수첩의 ‘추리’에서 증거를 연결하자';
+    if (fullStory(S)) return '접수실 컴퓨터에서 원문을 복원하자';
+    if (!f.note1) return '욕실에 아직 읽지 않은 글이 있다';
+    return '접수실 컴퓨터에서 결정하자';
+  }
+  if (!f.register) return '접수실의 투숙객 명부를 살펴보자';
+  if (!f.key1) return '열쇠걸이를 살펴보자';
+  if (!f.drawerKey) return '1호 객실을 조사하자';
+  if (!f.log) return '접수실 책상 서랍을 열어 보자';
+  if (!f.bathKey) return f.visits1 > 1 ? '1호 침대를 다시 살펴보자' : '일지에 적힌 곳으로 가 보자';
+  if (!f.key) return f.drained ? '배수구에 걸린 것을 꺼내자' : '욕실에서 2호 열쇠를 찾자';
+  if (!f.mirrorA) return '욕실에 뜨거운 물을 틀어 보자';
+  if (!f.note1) return f.mirrorB ? '거울을 다시 확인하자' : '욕실을 나갔다가 다시 확인해 보자';
+  if (!f.met) return '2호 객실로 가자';
+  if (!f.diary) return '2호를 조사하자';
+  return '2호 서랍의 자물쇠를 풀자';
+}
+
+async function readMirrorB(g) {
+  g.S.f.mirrorText = 1;
+  await g.closeup('mirror');
+  g.S.f.mirrorText = 2;
+  await g.say('글씨가 번지더니, 그 아래에 다른 문장이 드러난다.');
+  return readMirror(g);
+}
+async function readMirror(g) {
+  if (!g.S.f.mirrorB) { g.S.f.mirrorText = 0; await g.closeup('mirror'); g.S.f.mirrorA = 1; return g.say('누가 쓴 걸까. 안쪽에서 쓴 것처럼 글씨가 뒤집혀 번진다.'); }
+  g.S.f.mirrorText = 2; await g.closeup('mirror');
+  if (g.S.f.note1) return;
+  g.got('note1');
+  await g.say('지워진 후기의 첫 문장이다.');
+  g.haunt('glimpse');
+  await g.wait(1600);
+  await g.say('기억났다. 그날 나는 이 문장을 두 번 읽었다.', '장난 같지 않다고 생각했다. 그래도 삭제를 눌렀다. 건당 삼백 원이었다.');
+}
+/* 마지막 10분: 진실 → 엔딩 장면 → 후일담. 엔딩 조건은 바꾸지 않는다 */
+const truthSlides = S => [
+  { art: 'checkin', sound: s => s.creak(), lines: ['3년 전 겨울, 2호에 체크인한 건 두 사람이었다. 한서윤과 그 친구.', '사장은 명부에 한 줄만 적었다. 적히지 않은 사람은 없어져도 아무도 찾지 않는다.'] },
+  { art: 'lock', sound: s => s.lock(), lines: ['서윤은 복도 벽에서 누가 두드리는 것을 들었고, 그 일을 후기에 썼다.', '02:15. 그걸 안 사장이 2호의 문을 밖에서 잠갔다. 다음 벽은 서윤이었다.'] },
+  { art: 'leave', opt: { hidden: !S.f.d3 }, sound: s => s.knock(0, .5), lines: ['친구는 안에서 두드리는 소리를 장난인 줄 알았다. 동트기 전에 혼자 떠났다.', S.f.d3 ? '그 친구가, 나다. 나는 그날을 지우고 살았다.' : '그 친구의 얼굴은 아직 떠오르지 않는다.'] },
+  { art: 'screen', sound: s => s.static(), lines: ['며칠 뒤 검수 목록에 후기 한 건이 올라왔다. 벽 속에서 보낸 마지막 구조 요청.', '나는 두 번 읽었다. 그리고 지웠다. 건당 삼백 원이었다.'] },
+  ...(S.f.d5 ? [{ art: 'register', lines: ['사장은 문을 잠그고, 관리자는 글을 지운다. 지운 사람이 다음 관리자가 된다.', '내 이름으로 온 예약 문자는, 교대 통지였다.'] }] : [])
+];
+const SEOYUN = () => ({ stars: '★☆☆☆☆  0.5', author: '한서윤', date: '2023. 01. 작성', body: [NOTES.note1, NOTES.note2, NOTES.note3] });
+const endingSlides = {
+  1: S => [
+    ...truthSlides(S),
+    { review: { ...SEOYUN(), status: '3년 만에 게시되었습니다.', replies: [['경찰청 실종수사팀', '지금 가겠습니다. 벽에 손대지 말고 기다려 주세요.'], ['익명', '저도 작년에 묵었어요. 저만 들은 게 아니었군요.']] }, sound: s => s.lock(), lines: ['지워졌던 글이 세상에 나갔다.'] },
+    { art: 'dawn', sound: s => s.creak(), lines: ['현관 자물쇠가 풀렸다. 3년 만에 열린 문으로 새벽이 들어온다.', '돌아보자 2호 창가에서 누군가 손을 거둔다. 아직 저 안에 있다.'] },
+    { review: { stars: '★★★★★  5.0', author: '(알 수 없음)', date: '다음 날 02:15', body: ['“사장님이 새로 바뀌었어요. 친절해요.”', '“둘이 왔는데 한 명만 적으시더라고요.”'], status: '' }, sound: s => s.sting(), lines: ['후일담 · 다음 날, 새 후기가 하나 올라왔다.'] }
+  ],
+  2: S => [
+    ...truthSlides(S),
+    { review: { ...SEOYUN(), status: '작성자 요청 없이 삭제되었습니다. 처리: 나', replies: [] }, sound: s => s.slam(), lines: ['삭제했다. 3년 전처럼, 아주 쉽게.', '방금 본 것들이 하나씩 흐려진다. 두 사람이었던가.'] },
+    { art: 'bedroom', sound: s => s.knock(0, .7), lines: ['집에 돌아왔다. 새벽 2시 15분. 침실 벽이 안에서부터 부풀어 오른다.', '벽 속에서 내 목소리가 묻는다. “왜 대답 안 했어.”'] },
+    { review: { stars: '★☆☆☆☆  0.5', author: '나', date: '02:16', body: ['“벽에서 누가 두드려요.”'], status: '1분 뒤, 관리자에 의해 삭제되었습니다.' }, lines: ['지우는 사람은 언제나 있다.'] },
+    { art: 'notice', sound: s => s.drag(0), lines: ['후일담 · 아침에 현관문을 열자 안내문이 붙어 있었다.', '복도 바닥에는 젖은 맨발 자국이 내 문 앞에서 끝난다.'] }
+  ],
+  3: S => [
+    ...truthSlides(S),
+    { art: 'ticket', lines: ['주머니 속 버스표. 서윤이 타지 못한 첫차. 한참을 들여다봤다.', '“내 잘못이야. 장난인 줄 알았다는 건 핑계야. 나는 읽고도 지웠어.”'] },
+    { review: { ...SEOYUN(), status: '3년 만에 게시되었습니다.', replies: [['나', '읽었어요. 3년 전에도 읽었어요. 미안해요. 첫차는 놓쳤지만, 어머니께 제가 갈게요.'], ['한서윤', '응.']] }, sound: s => s.blip(), lines: ['답글 칸에 처음으로, 변명 없이 썼다.'] },
+    { art: 'bus', sound: s => s.hush(true), lines: ['벽의 노크가 멈췄다. 숲 끝에서 해가 올라오고, 첫차가 들어왔다.'] },
+    { art: 'ride', lines: ['창밖으로 펜션의 지붕이 나무 뒤로 사라진다.', '3년 동안 기억나지 않던 서윤의 웃음소리가 그제야 떠올랐다.'] },
+    { art: 'home', sound: s => s.creak(), lines: ['문이 열렸다. 식탁에는 3년째 새로 켠 생일 초.', '“서윤이 일로 왔어요.” 어머니는 한참 뒤에, 들어오라고 하셨다.'] },
+    { art: 'ticket', opt: { back: true }, sound: s => s.knock(0, .25), lines: ['후일담 · 돌아오는 길, 버스표 뒷면에 없던 글씨가 있었다.', '잉크는 아직 젖어 있었다.'] }
+  ],
+  4: S => [
+    ...truthSlides(S),
+    { art: 'lock', lines: ['이번에는 기록을 끝까지 썼다. “02:15. 2호의 문이 열렸다.”', '적힌 대로, 자물쇠가 반대로 돌아간다.'], sound: s => s.lock() },
+    { art: 'dawn', opt: { two: true }, sound: s => s.creak(), lines: ['“두 사람이 함께 나갔다.”', '서윤의 손은 차갑지만, 놓지 않았다. 이번에는 먼저 가지 않는다.'] },
+    { review: { stars: '★★★★★  5.0', author: '한서윤 · 외 1명', date: '02:16', body: ['“이제 벽은 조용해요.”', '“둘이 왔고, 둘이 나갑니다.”'], status: '삭제 버튼이 없습니다.' }, lines: ['마지막 후기는 누구도 지울 수 없다.'] },
+    { art: 'register', opt: { next: true }, sound: s => s.sting(), lines: ['후일담 · 빈 접수실에서 명부 한 장이 저절로 넘어간다.', '다음 손님의 이름이 적혀 있다.'] }
+  ]
+};
+async function playEnding(g, n) {
+  g.sfx.hush(true);
+  await g.cinema(endingSlides[n](g.S));
+  g.sfx.hush(false);
+}
+const EVENTS = {
+  lobby: {
+    async office(g) { g.sfx.rattle(); await g.say('‘관’이라 적힌 문. 잠겨 있다.'); },
+    async front(g) {
+      g.sfx.rattle();
+      if (g.chasing()) return g.say('현관은 꿈쩍도 하지 않는다.', '열쇠걸이. 일지에 적힌 열쇠가 있었다.');
+      await g.say('잠겨 있다. 손잡이 반대편이 따뜻하다.');
+    },
+    async clock(g) {
+      if (!g.S.f.stopped) { await g.closeup('clock'); return g.say('괘종시계가 째깍거린다. 9시 40분.'); }
+      g.S.f.sawClock = 1; await g.closeup('clock');
+      await g.say('아까는 분명히 움직였다.', '초침이 없는데도 어디선가 종이 울린다.');
+    },
+    async map(g) {
+      await g.closeup('plan');
+      if (!g.S.f.map) { g.S.f.map = 1; g.record('map'); await g.say('2호 옆의 칸 하나가 손톱으로 긁혀 지워져 있다.'); }
+    },
+    async rack(g) {
+      const f = g.S.f;
+      if (g.chasing()) {
+        const i = await g.choose('손이 떨린다. 어느 열쇠?', ['‘3’이라 적힌 열쇠', '‘관’이라 적힌 열쇠', '녹슨 열쇠']);
+        if (i !== 1) { g.sfx.wrong(); g.shake(8); return g.say('맞지 않는다. 발소리가 가까워진다.'); }
+        g.got('officeKey'); g.stall(1.6); return;
+      }
+      if (!f.key1) {
+        g.got('key1');
+        return g.say('첫째 고리의 1호 열쇠를 챙겼다.', '둘째 고리는 비어 있다. 거기서 흐른 물이 복도 문 쪽으로 이어진다.');
+      }
+      await g.say('둘째 고리는 아직 젖어 있다. 셋째 고리에는 ‘3’, 그 뒤에 ‘관’.');
+    },
+    async plant(g) { await g.say('잎이 젖어 있다. 흙은 바싹 말랐는데.'); },
+    plant2: g => EVENTS.lobby.plant(g),
+    async sofa(g) {
+      const f = g.S.f;
+      if (!f.chaseDone || f.rested) return g.say('한 사람이 앉았던 만큼만 눌려 있다. 아직 차갑다.');
+      f.rested = 1; g.sfx.hush(true);
+      await g.say('잠깐 앉았다. 숨을 고른다.', '아무 소리도 나지 않는다. 정말로, 아무 소리도.');
+      await g.wait(1800);
+      g.behind(); g.shake(3);
+      await g.wait(900);
+      await g.say('등받이 바로 뒤는, 벽이 아니다.');
+      g.sfx.hush(false);
+    },
+    async phone(g) {
+      if (!g.S.f.chaseDone) return g.say('수화기 너머는 조용하다. 선이 잘려 있다.');
+      g.ringing(false);
+      if (g.S.f.opened) return g.say('수화기 너머는 이제 조용하다. 두드리던 사람은 벽 밖으로 나올 길이 생겼다.');
+      await g.say('수화기를 들었다. 말소리는 없다.');
+      await g.playKnocks(KNOCKS);
+      if (!g.S.f.heard) await g.say('끊기기 직전, 아주 작은 목소리. “이번에는 열지 마세요.”');
+      g.S.f.heard = 1; g.record('heard');
+      await g.say('…끊겼다.', '두드린 횟수를 수첩에 적어 두었다.');
+    },
+    async desk(g) {
+      const S = g.S;
+      if (g.chasing()) return g.say('여기 숨기에는 너무 트여 있다.');
+      if (!S.f.register) {
+        S.f.register = 1; g.record('register');
+        return g.say('물에 불은 투숙객 명부다.', '“02:15 체크인. 객실 02. 투숙객: 기록 오류. 체크아웃: 처리되지 않음.”', '앞 장에도, 그 앞 장에도 똑같은 줄이 있다.');
+      }
+      if (S.f.drawerKey && !S.f.log) {
+        g.sfx.lock(); S.f.log = 1; g.record('log');
+        return g.say('책상 서랍이 열렸다. 직원 근무일지.', '“2월 14일. 2호에서 전화가 왔다. 빈 방인데, 내 이름을 불렀다.”',
+          '“오늘은 퇴근하지 않기로 했다. 욕실은 잠그고 열쇠는 1호 베개 밑에 둔다.”', '“무슨 일이 생기면 ‘관’ 열쇠. 관리실 사물함 안으로.”');
+      }
+      if (!S.f.chaseDone) return g.say('명부 옆 화면에 예약 한 건. ‘2호 · 02:15 · 예약자: 나’', '책상 서랍은 ' + (S.f.log ? '비었다.' : '잠겨 있다.'));
+      if (S.f.heard && !S.f.reader && notes(S) < 3) { S.f.reader = 1; return g.say('화면에 작은 글씨가 새로 떠 있다.', '‘지금 이 후기를 읽는 사람: 2명’'); }
+      if (!S.f.met) return g.say('방명록은 비어 있다. 화면에는 예약 한 건.', '‘1월 20일 · 2호 · 예약자: 나’', '그 아래, ‘삭제한 후기 1건’. 원문 칸이 하얗게 비어 있다.');
+      if (notes(S) < 3) return g.say(`‘삭제한 후기 1건’. 되찾은 문장 ${notes(S)} / 3.`);
+      await g.say('원문 칸에 세 문장이 저절로 채워진다.', NOTES.note1, NOTES.note2, NOTES.note3);
+      const reply = S.f.ticket && S.f.apologized;
+      const items = ['후기를 되돌린다', '한 번 더 지운다', ...(reply ? ['되돌리고, 답글을 쓴다'] : []), ...(fullStory(S) ? ['원문을 복원한다'] : []), '아직 누르지 않는다'];
+      const i = await g.choose('커서가 버튼 사이에서 깜빡인다.', items);
+      if (i === items.length - 1) return;
+      const picked = items[i];
+      if (picked === '원문을 복원한다') {
+        if (!NEEDED.every(d => S.f[d])) return g.say('‘근거가 부족합니다.’', '수첩의 ‘추리’에서 명부·사진·장부에 얽힌 증거를 먼저 연결해야 한다.');
+        const order = await g.order();
+        if (order === null) return;
+        const bad = order.findIndex((k, n) => k !== STORY[n]);
+        if (bad >= 0) {
+          g.sfx.wrong(); g.shake(8);
+          await g.say(`${bad + 1}번째 줄에서 기록이 서로 어긋난다.`, '체크인, 잠긴 시각, 동트기 전, 그 뒤의 밤들.');
+          return g.provoke();
+        }
+        S.f.choice = 4;
+        g.sfx.hush(true);
+        await g.say(...STORY.map(k => NOTES[k]));
+        await g.say('기록은 사건을 적는 것이 아니라, 적힌 대로 일어나게 만들고 있었다.');
+        await playEnding(g, 4);
+        return g.end('엔딩 4 · 체크아웃', '괘종시계가 2시 16분을 가리킨다. 3년 만이다.', ['명부의 체크아웃 칸이 채워졌다.', `추리 ${solved(S)} / ${DEDUCTIONS.length} · 증거 ${found(S)} / ${EVIDENCE.length}`], ['dawn', { two: true }]);
+      }
+      S.f.choice = picked === '후기를 되돌린다' ? 1 : picked === '한 번 더 지운다' ? 2 : 3;
+      const after = [
+        S.f.apologized ? '벽 속의 빗금이 하나 지워졌다.' : '벽 속의 빗금이 하나 늘었다.',
+        S.f.photo > 1 && S.f.sawPhoto ? '복도 사진의 여자는 이제 카메라를 보고 있다.' : '',
+        S.f.wrong ? '밤이면 가끔, 틀리게 두드리는 소리가 들린다.' : S.f.rested ? '접수실 소파에 두 사람이 앉았던 자국이 남았다.' : ''
+      ].filter(Boolean);
+      if (S.f.choice === 2) { g.sfx.slam(); g.shake(10); }
+      await playEnding(g, S.f.choice);
+      if (S.f.choice === 3) return g.end('진 엔딩 · 첫차', '아침 첫차를 탔다. 주머니 속 버스표의 주소로, 3년 늦은 소식을 들고.', after, ['bus']);
+      if (S.f.choice === 1) return g.end('엔딩 1 · 게시됨', '3년 늦게 올라간 후기에 첫 댓글이 달렸다. “지금 가겠습니다.”', after, ['dawn']);
+      return g.end('엔딩 2 · 관리자 권한', '당신은 후기를 쓴다. “벽에서 누가 두드려요.” 1분 뒤, 삭제된다.', after, ['bedroom']);
+    }
+  },
+  hall: {
+    async bathDoor(g) { g.sfx.rattle(); g.shake(4); await g.say('욕실 문이 잠겨 있다. 문틈으로 물이 새어 나온다.'); },
+    async room1Door(g) { g.sfx.rattle(); await g.say('1호. 잠겨 있다.'); },
+    async p0(g) { await g.closeup('p0'); await g.say('초상화의 눈이 나를 따라온다.'); },
+    async p1(g) { if (!g.S.f.note1) await g.closeup('p1'); await g.say(g.S.f.note1 ? '액자만 남았다. 그림 속 사람이 어디로 갔는지는 생각하지 않기로 했다.' : '붉은 옷의 여자. 눈이 마주쳤다.'); },
+    async photo(g) { if (g.S.f.photo > 1) g.S.f.sawPhoto = 1; await g.closeup('photo'); },
+    async window(g) { await g.say(g.S.f.hands ? '손자국은 유리 안쪽에 찍혀 있다.' : '창밖은 숲. 2월인데 벌레 소리가 난다.'); },
+    async roomDoor(g) {
+      if (!g.S.f.key) { g.sfx.rattle(); g.shake(7); return g.say('덜컥. 손잡이가 걸린다.', '2호 열쇠가 필요하다. 문 밑으로 촛불 빛이 흔들린다.'); }
+    },
+    async patch(g) {
+      if (g.S.f.opened) return g.go('secret', 2, 3, 3);
+      if (!g.S.f.heard) return g.say('여기만 벽지 무늬가 어긋나 있다. 귀를 대 보았다.', '…안쪽에서도 누가 귀를 대는 소리.');
+      const ok = await g.knockInput(KNOCKS);
+      if (ok === null) return;
+      if (!ok) { g.S.f.wrong = 1; g.sfx.hush(true); await g.wait(1500); g.behind(); g.shake(8); await g.say('대답은 벽이 아니라 등 뒤에서 왔다.'); g.sfx.hush(false); return g.provoke(); }
+      await g.wait(900);
+      g.sfx.slam(); g.shake(22); g.S.f.opened = 1;
+      await g.say('벽지가 안쪽에서부터 찢어진다.');
+    }
+  },
+  bath: {
+    async towels(g) { await g.say('수건 한 장에 손톱자국이 다섯 줄.'); },
+    async toilet(g) {
+      if (!g.S.f.valve) { await g.say('물통 뚜껑이 조금 어긋나 있다. 들어 올렸다.'); g.got('valve'); return g.say('세면대 것과 같은 모양의 수도 손잡이.'); }
+      g.sfx.water(); await g.say('손대지 않았는데 물이 내려갔다.');
+    },
+    async mirror(g) {
+      if (g.S.f.steam) return g.S.f.mirrorB && !g.S.f.note1 ? readMirrorB(g) : readMirror(g);
+      await g.say('거울 속의 내가 반 박자 늦게 멈춘다.');
+    },
+    async sink(g) {
+      const f = g.S.f;
+      if (f.note1) return g.say('뜨거운 물이 계속 흐른다. 잠기지 않는다.');
+      if (!f.steam) {
+        if (!f.valve) return g.say('빨간 꼭지 손잡이가 빠져 있다. 물이 나오지 않는다.');
+        const i = await g.choose('손잡이를 끼웠다. 돌릴까?', ['뜨거운 물을 튼다', '그만둔다']);
+        if (i) return;
+        g.sfx.water(); f.steam = 1; await g.wait(900);
+        await g.say('김이 거울을 덮는다.', '뽀득. 뽀득. 안쪽에서 손가락이 글씨를 쓴다.');
+        return readMirror(g);
+      }
+      return f.mirrorB ? readMirrorB(g) : readMirror(g);
+    },
+    async tub(g) {
+      const S = g.S;
+      if (S.f.refill) return g.say('검은 물이 다시 가득하다.', '나는 마개를 다시 막은 적이 없다.');
+      if (!S.f.drained) {
+        const i = await g.choose('검은 물속으로 마개 줄이 늘어져 있다.', ['줄을 당긴다', '그만둔다']);
+        if (i) return;
+        await g.say('당겼다. 반대쪽에서 누가 같이 당긴다.');
+        g.shake(8); g.sfx.water(); await g.drain(); S.f.drained = 1;
+        return g.say('물이 빠졌다. 배수구에 머리카락이 엉켜 있다.', '그 틈에서 쇠붙이가 반짝인다. 손가락은 들어가지 않는다.');
+      }
+      if (!S.f.key) {
+        if (!S.f.hanger) return g.say('긴 머리카락. 손가락에 감겨 온다. 가늘고 긴 도구가 필요하다.');
+        g.sfx.breath(.4); await g.say('옷걸이를 구부려 끌어올린다. 끝이 없다. 계속 딸려 나온다.'); g.shake(10); g.sfx.behind(0);
+        g.got('key'); S.f.slip = 1; g.record('slip');
+        return g.say('2호 열쇠. 그리고 젖은 쪽지.', '“문을 열어주지 마. 노크가 세 번 울려도.”');
+      }
+      await g.say(S.f.mirrorB ? '바닥에 사람이 누웠던 모양의 검은 얼룩. 아까는 없었다.' : '배수구가 천천히 숨을 쉰다.');
+    }
+  },
+  room: {
+    async bed(g) {
+      if (g.chasing()) return g.say('안 된다. 눈이 마주쳤다. 밖으로!');
+      if (!g.S.f.receipt) { g.S.f.receipt = 1; g.record('receipt'); return g.say('이불 사이에 숙박 영수증.', '“2호. 2인. 02:15.” 명부에는 한 명뿐이었다.'); }
+      await g.say('누운 자국. 키가 나와 비슷하다.');
+    },
+    async wardrobe(g) {
+      if (g.chasing()) return g.say('안 된다. 눈이 마주쳤다. 밖으로!');
+      await g.closeup('twins');
+      if (!g.S.f.twins) { g.S.f.twins = 1; g.record('twins'); await g.say('젖은 수건 아래 있던 사진. 뒷면.', '“우리는 둘이었지만, 기록에는 한 명만 남았다.”'); }
+    },
+    async tclock(g) {
+      g.S.f.sawTable = 1;
+      await g.say('탁상시계. 바늘이 빠져 있다.', '귀를 대자 째깍 소리가 멎는다. 아래층 어딘가에서.');
+    },
+    async window2(g) { await g.say('창틀에 못이 박혀 있다. 바깥쪽이 아니라 안쪽에서 열 수 없게.'); },
+    async chair(g) { await g.say('의자. 인형이 앉았던 자국만 먼지가 없다.'); },
+    async doll(g) { g.sfx.hush(true); await g.closeup('doll'); g.sfx.note(262, 0); g.sfx.note(247, .5); g.sfx.note(185, 1.1); await g.say('손목에 이름표. ‘서윤’.', '배를 누르자 녹음된 소리가 난다. 똑. 똑.'); g.sfx.hush(false); },
+    async writing(g) {
+      const S = g.S;
+      if (g.chasing()) return g.say('지금은 아니다. 밖으로!');
+      if (S.f.drawer) return g.say('서랍은 비었다. 촛농 위에 손가락 자국.');
+      const i = await g.choose('일기장과, 네 자리 자물쇠가 달린 서랍.', ['일기를 읽는다', '자물쇠를 만진다']);
+      if (i === 0) { S.f.diary = 1; return g.say('“그 사람은 밤에 시계를 멈추고 갔다.”', '“그 시각을 잊지 않으려고 서랍에 걸어 둔다.”', '마지막 장. “후기를 올렸다. 누가 읽긴 하겠지.”'); }
+      const v = await g.keypad('서랍 자물쇠');
+      if (v === null) return;
+      if (v !== '0215') { g.sfx.wrong(); g.shake(8); return g.say('자물쇠가 꿈쩍하지 않는다. 서랍 안에서 무언가 반대로 당겼다.'); }
+      S.f.drawer = 1; g.got('note2');
+      await g.say('찢긴 종이가 들어 있다.', NOTES.note2);
+      await g.say('뒷면에 한 줄이 더 있다. 잉크가 아직 젖어 있다.', '“관리자님, 이번엔 끝까지 읽었죠.”');
+      await g.startChase();
+    }
+  },
+  secret: {
+    async mattress(g) { await g.say('베개 밑에 손톱 조각. 벽의 빗금은 천 개가 넘는다.'); },
+    async crate(g) {
+      if (g.S.f.ticket) return g.say('빈 도시락통. 뚜껑에 ‘2호’.');
+      await g.say('도시락통 뚜껑에 ‘2호’. 안에 접힌 종이가 있다.'); g.got('ticket');
+      await g.say('버스표다. 그녀가 사라진 다음 날 아침 첫차.', '뒷면에 볼펜으로. “엄마 생일. 늦지 말기.”');
+    },
+    async girl(g) {
+      const S = g.S;
+      await g.say('벽을 보고 선 여자. 두드리던 손 모양 그대로.');
+      const i = await g.choose('…', ['“늦어서 미안해요.”', '“난 시키는 대로 했어요.”']);
+      if (i === 1) { g.sfx.sting(); g.shake(18); await g.say('여자의 어깨가 떨린다. 웃는 건지 우는 건지.'); }
+      else { S.f.apologized = 1; await g.say('여자의 손이 벽에서 천천히 내려온다.'); }
+      g.sfx.knock(); S.f.gone = 1; g.got('note3');
+      await g.say('돌아보기 전에 사라졌다. 서 있던 자리에 종이.', NOTES.note3);
+      await g.chapter('5장', '기록되지 않은 객실');
+      await g.say('아래층 어딘가에서 문 두 개가 풀리는 소리. 관리실 쪽이다.');
+    }
+  }
+};
+
+/* 방에 들어올 때 / 특정 칸을 밟을 때 벌어지는 일 */
+Object.assign(EVENTS, {
+  room1: {
+    async bed1(g) {
+      const f = g.S.f;
+      if (f.visits1 < 2 || !f.log) {
+        if (!f.hair) { f.hair = 1; g.record('hair'); return g.say('누가 누웠던 자국. 베개 밑에서 젖은 머리카락이 끌려 나온다.'); }
+        return g.say('젖은 자국이 남은 침대.');
+      }
+      if (!f.bathKey) { g.sfx.breath(-.6); await g.say('이불이 아까와 다르게 개어져 있다. 누군가 누웠다 일어난 모양으로.'); g.got('bathKey'); return g.say('베개 밑의 욕실 열쇠. 아직 따뜻하다.'); }
+      await g.say('이불이 또 조금 불룩해져 있다. 들춰 보지 않기로 했다.');
+    },
+    async closet1(g) {
+      const f = g.S.f;
+      if (!f.drawerKey) { await g.say('낡은 코트 한 벌. 직원 명찰이 달려 있다.'); g.got('drawerKey'); g.got('hanger'); return g.say('주머니에 작은 열쇠. 빈 옷걸이도 챙겼다.'); }
+      await g.say('명찰의 이름은 물에 번져 읽을 수 없다.');
+    },
+    async stand(g) { await g.say('물컵에 긴 머리카락 한 올.'); },
+    async win1(g) { await g.say('유리에 입김이 서려 있다. 바깥쪽이 아니라 안쪽에.'); }
+  },
+  office: {
+    async locker(g) {
+      if (g.chasing()) return g.hide('wardrobe');
+      await g.say('직원 사물함. 안쪽에 손톱자국이 빼곡하다.');
+    },
+    async ledger(g) {
+      if (g.chasing()) return g.say('사물함. 사물함으로.');
+      await g.say('장부 상자. 2월 14일 이후의 장은 모두 뜯겨 있다.');
+    },
+    async shelf(g) { await g.say('직원 컵 세 개. 하나만 젖어 있다.'); }
+  }
+});
+
+const ENTER = {
+  lobby(g) {
+    const f = g.S.f;
+    if (f.sawTable && !f.stopped) { f.stopped = 1; g.sfx.note(196, 0); g.sfx.note(196, 1.1); return g.say('댕. 댕. 방금까지 가던 괘종시계가 멈춰 있다.'); }
+    if (f.note1 && !f.followed) { f.followed = 1; g.haunt('follow'); }
+  },
+  hall(g) {
+    const f = g.S.f;
+    f.photo = f.note2 ? 2 : f.mirrorA ? 1 : 0;
+    if (f.mirrorA && !f.leftBath) { f.leftBath = 1; g.sfx.water(); g.behind(); }
+    if (f.mirrorA && !f.stood) { f.stood = 1; g.haunt('figure'); }
+    else if (f.heard && !f.followed2) { f.followed2 = 1; g.haunt('follow'); }
+  },
+  async bath(g) {
+    const f = g.S.f;
+    if (!f.ch2) { f.ch2 = 1; await g.chapter('2장', '욕조의 손님'); }
+    if (f.leftBath && !f.mirrorB) { f.mirrorB = 1; g.record('mirrorB'); g.sfx.breath(.6); }
+    if (f.chaseDone && !f.refill) f.refill = 1;
+  },
+  room1(g) { g.S.f.visits1 = (g.S.f.visits1 || 0) + 1; },
+  async room(g) {
+    const f = g.S.f;
+    f.visits = (f.visits || 0) + 1;
+    if (!f.met) {
+      f.met = 1;
+      await g.chapter('3장', '2시 15분');
+      await g.say('문이 저 혼자 닫혔다. 의자 위 인형이 이쪽을 보고 있다.');
+    }
+  },
+  secret(g) { if (!g.S.f.gone) g.sfx.heart(.5); },
+  async room0(g) { if (!g.S.f.ch6) { g.S.f.ch6 = 1; await g.chapter('6장', '마지막 기록'); } }
+};
+const STEP = {
+  hall(g, x) {
+    const f = g.S.f, n = f.hands || 0;
+    if (f.key && n < 5 && x >= 3 && x <= 7 && g.S.lastHand !== x) {
+      g.S.lastHand = x; f.hands = n + 1; g.sfx.knock(0, .25 + n * .12); g.shake(2 + n * 2);
+    }
+  }
+};
+/* 인형은 방을 나갔다 올 때마다 자리를 옮긴다: [x, y, 시선(0정면 1왼 2오 3뒤)] */
+const DOLL_SPOTS = [[8, 3, 1], [8, 5, 1], [2, 3, 0], [8, 4, 1], [5, 5, 0]];
+</script>
+<script>
+/* ================= 확장: 5장 · 6장 · 추리 · 재방문 · 위협 =================
+   데이터만 추가한다. 저장 데이터(S.f)에는 새 항목이 더해질 뿐, 기존 항목의 뜻은 바뀌지 않는다. */
+Object.assign(NOTES, {
+  note4: '“체크인한 건 둘이었어요. 사장님이 명부에는 하나만 올리라고 하셨어요.”',
+  note5: '“02:15. 2호 문이 밖에서 잠겼다. 안에서 두드리기 시작했다.”',
+  note6: '“동트기 전, 친구는 그 소리를 장난인 줄 알고 먼저 떠났다.”'
+});
+/* 원문 복원의 정답 순서 */
+const STORY = ['note4', 'note5', 'note6', 'note1', 'note2', 'note3'];
+const fullStory = S => STORY.every(k => S.f[k]);
+
+Object.assign(ITEMS, {
+  fuse: { name: '예비 퓨즈', flag: 'fuse', desc: '휴게실 탁자 서랍에 있었다.', done: 'power' },
+  archiveKey: { name: '보관실 열쇠', flag: 'archiveKey', desc: '직원 사물함 속 편지에 싸여 있었다.' },
+  key0: { name: '0호 열쇠', flag: 'key0', desc: '번호가 있어야 할 자리가 긁혀 동그라미만 남았다.' },
+  note4: { name: '직원의 기록', flag: 'note4', desc: NOTES.note4 },
+  note5: { name: '화면의 기록', flag: 'note5', desc: NOTES.note5 },
+  note6: { name: '0호의 기록', flag: 'note6', desc: NOTES.note6 }
+});
+EVIDENCE.push(
+  ['heard', '전화 속 노크', '세 번, 한 번, 두 번.'],
+  ['letter', '직원의 편지', '관리자는 이미 알고 있었다.'],
+  ['cctv', 'CCTV 영상', '내가 서 있는데 화면에는 없다.'],
+  ['ledger', '사장의 장부', '‘관리자’ 칸의 서명이 계속 바뀐다.'],
+  ['reviews', '삭제된 후기 목록', '지운 사람의 아이디가 하나씩 이어진다.'],
+  ['record0', '0호 숙박 기록', '02:15에 들어와 나가지 않은 ‘나’.']
+);
+const DEDUCTIONS = [
+  { id: 'd1', pair: ['register', 'receipt'], text: '2호에는 두 사람이 있었다. 명부가 한 명을 지웠다.' },
+  { id: 'd2', pair: ['log', 'letter'], text: '직원은 알고 있었다. 그 전화는 살아 있는 사람이 건 것이었다.' },
+  { id: 'd3', pair: ['twins', 'mirrorB'], text: '긁힌 얼굴은 나다. 나는 그 방에 들어간 적이 있다.' },
+  { id: 'd4', pair: ['slip', 'heard'], text: '세 번만 울리는 노크는 그녀가 아니다. 3-1-2가 그녀의 방식이다.' },
+  { id: 'd5', pair: ['ledger', 'reviews'], text: '후기를 지운 사람이 다음 관리자가 된다. 나처럼.' }
+];
+const NEEDED = ['d1', 'd3', 'd5'];
+const solved = S => DEDUCTIONS.filter(d => S.f[d.id]).length;
+
+/* 5장에서 남은 조사. 순서는 자유 */
+function remaining(S) {
+  const f = S.f, out = [];
+  if (!f.note4) out.push('휴게실');
+  if (!f.power) out.push('전원');
+  else if (!f.cctv) out.push('CCTV');
+  if (f.archiveKey && !f.key0) out.push('보관실');
+  if (f.key0 && f.cctv && !f.note6) out.push('복도의 0호');
+  return out;
+}
+
+Object.assign(ROOMS, {
+  staff: {
+    name: '직원 휴게실', w: 6, h: 5, floor: ['#5c4a40', '#52423a'], tile: false, paper: ['#59503c', '#665c46'],
+    rug: [2, 2.2, 2.4, 1.8, '#3f4a3a'], lights: [[3, .3, 100]],
+    objects: [
+      { id: 'toOffice', at: [5, 5], kind: 'gap', door: ['office', 1, 0, 0] },
+      { id: 'slocker', at: [0, 0, 2, 1], prop: 'wardrobe' },
+      { id: 'table', at: [3, 0, 2, 1], prop: 'writing' },
+      { id: 'notice', at: [2, -1], wall: 'plan' },
+      { id: 'couch', at: [0, 3, 2, 1], prop: 'sofa' }
+    ]
+  },
+  boiler: {
+    name: '보일러실', w: 7, h: 5, floor: ['#46484c', '#3d3f44'], tile: true, paper: ['#4a3b34', '#56453c'],
+    rug: null, lights: [[1.5, 1.5, 100]],
+    objects: [
+      { id: 'toOffice', at: [1, 5], kind: 'gap', door: ['office', 3, 0, 0] },
+      { id: 'furnace', at: [0, 0, 2, 2], prop: 'furnace' },
+      { id: 'breaker', at: [3, -1], wall: 'breaker' },
+      { id: 'archDoor', at: [5, -1], wall: 'door', door: ['archive', 6, 4, 3], opt: { color: '#4a4f55' }, locked: 'archiveKey' },
+      { id: 'pipes', at: [6, 2], prop: 'crate' }
+    ]
+  },
+  archive: {
+    name: '지하 문서 보관실', w: 8, h: 5, floor: ['#3f3a36', '#38332f'], tile: false, paper: ['#38343c', '#423d46'],
+    rug: null, lights: [[4, 1.5, 100]],
+    objects: [
+      { id: 'toBoiler', at: [6, 5], kind: 'gap', door: ['boiler', 5, 0, 0] },
+      { id: 'ledgerShelf', at: [0, 0, 2, 1], prop: 'bookcase' },
+      { id: 'reviewShelf', at: [3, 0, 2, 1], prop: 'bookcase' },
+      { id: 'deadShelf', at: [6, 0, 2, 1], prop: 'bookcase' },
+      { id: 'stack', at: [2, 2], prop: 'crate' }, { id: 'stack2', at: [5, 3], prop: 'crate' }
+    ]
+  },
+  room0: {
+    name: '객실 0호', w: 6, h: 4, floor: ['#5a4448', '#503c40'], tile: false, paper: ['#2e2a34', '#38333f'],
+    rug: null, lights: [[3, .8, 90]],
+    objects: [
+      { id: 'toHall', at: [3, 4], kind: 'gap', door: ['hall', 10, 0, 0] },
+      { id: 'bed0', at: [0, 0, 2, 3], prop: 'bed' },
+      { id: 'record', at: [3, 0, 2, 1], prop: 'writing' },
+      { id: 'mirror0', at: [5, -1], wall: 'portrait', opt: { n: 2 } }
+    ]
+  }
+});
+ROOMS.hall.objects.push({ id: 'door0', at: [10, -1], wall: 'door', door: ['room0', 3, 3, 3], opt: { label: '0', color: '#2c2630' }, locked: 'key0', when: S => S.f.cctv });
+
+Object.assign(EVENTS.office, {
+  async staffDoor(g) { g.sfx.rattle(); await g.say('‘직원 휴게실’. 아직은 안쪽에서 무언가 문을 누르고 있다.'); },
+  async boilerDoor(g) { g.sfx.rattle(); await g.say('‘보일러실’. 문 너머가 너무 조용하다. 아직 열리지 않는다.'); },
+  async monitor(g) {
+    const f = g.S.f;
+    if (!f.power) return g.say('CCTV 모니터 네 대. 전원이 나가 있다.');
+    g.sfx.static(); await g.closeup('cctv');
+    if (!f.cctv) {
+      f.cctv = 1; g.record('cctv');
+      await g.say('접수실 화면에 내가 없다. 욕실 화면에는 누가 서 있다.', '마지막 화면. 복도 끝에, 배치도에서 긁혀 있던 그 문.');
+      g.got('note5'); await g.say('화면 아래 자막이 저절로 찍힌다.', NOTES.note5);
+    }
+  }
+});
+Object.assign(EVENTS, {
+  staff: {
+    async notice(g) { g.S.f.sawNotice = 1; await g.say('색이 바랜 공지. “사물함 번호를 바꾸지 말 것.”', '“그 방의 손님 수, 방 번호, 그리고 체크인 시각의 ‘시’ 두 자리.”'); },
+    async slocker(g) {
+      const f = g.S.f;
+      if (f.note4) return g.say('빈 사물함. 직원 명찰 자리만 비어 있다.');
+      const v = await g.keypad('직원 사물함');
+      if (v === null) return;
+      if (v !== '2202') { g.sfx.wrong(); await g.say('열리지 않는다.'); return g.provoke(); }
+      g.sfx.lock(); g.record('letter'); f.letter = 1;
+      await g.say('직원의 사진과 편지.', '“2호는 비워 둬야 해요. 그 방은 예약을 받으면 안 돼요.”', '“관리자는 이미 알고 있어요.”');
+      g.got('note4'); g.got('archiveKey');
+      await g.say('편지 맨 아래.', NOTES.note4);
+    },
+    async table(g) {
+      if (!g.S.f.fuse) { g.got('fuse'); return g.say('탁자 서랍의 예비 퓨즈를 챙겼다.'); }
+      await g.say('식은 컵라면. 젓가락이 꽂힌 채 3년.');
+    },
+    async couch(g) { g.sfx.breath(.6); await g.say('직원이 덮던 담요. 누가 방금까지 덮고 있었다.'); }
+  },
+  boiler: {
+    async archDoor(g) { g.sfx.rattle(); await g.say('‘문서 보관’. 열쇠가 필요하다. 직원이라면 갖고 있었을 것이다.'); },
+    async furnace(g) { g.sfx.groan(); await g.say('꺼진 보일러가 안에서 똑, 하고 운다.'); },
+    async pipes(g) { await g.say('배관에 귀를 댔다. 배관은 ‘살려 주세요’라고 하지 않는다.'); },
+    async breaker(g) {
+      const f = g.S.f;
+      if (g.chasing()) return g.say('관리실로!');
+      if (f.power) return g.say('차단기는 올라가 있다. 손잡이가 젖어 있다.');
+      if (!f.fuse) return g.say('차단기함. 퓨즈 자리 하나가 검게 타 있다.');
+      const i = await g.choose('예비 퓨즈를 끼우고 차단기를 올릴까?', ['올린다', '아직']);
+      if (i) return;
+      g.sfx.lock(); f.power = 1; g.shake(10);
+      await g.say('웅 — 불이 들어온다.', '그리고 방 한가운데에, 여자가 서 있다.');
+      if (!f.midDone) await g.midChase();
+    }
+  },
+  archive: {
+    async ledgerShelf(g) {
+      if (!g.S.f.ledger) { g.S.f.ledger = 1; g.record('ledger'); }
+      await g.say('사장의 장부. ‘관리자’ 칸에 서명이 줄줄이 있다.', '마지막 서명 칸은 비어 있고, 연필로 내 아이디가 적혀 있다.');
+    },
+    async reviewShelf(g) {
+      await g.closeup('reviews');
+      if (!g.S.f.reviews) { g.S.f.reviews = 1; g.record('reviews'); await g.say('3년 전 1월, 처리자는 나. 그 앞의 처리자들은 지금 아무도 접속하지 않는다.'); }
+    },
+    async deadShelf(g) {
+      const f = g.S.f;
+      if (f.key0) return g.say('빈 상자. 라벨에 ‘0’.');
+      if (!f.reviews) { await g.say('‘0’이라 적힌 상자. 뚜껑에 ‘삭제 사유를 확인할 것’.', '옆 선반의 삭제 목록을 뽑아 읽었다.'); await EVENTS.archive.reviewShelf(g); }
+      g.got('key0'); await g.say('딸깍. 상자가 열렸다. 0호 열쇠를 챙겼다.');
+    },
+    async stack(g) { await g.say('젖은 숙박부 더미. 모든 장의 시각이 02:15.'); },
+    async stack2(g) { await g.say('상자 안에 슬리퍼 한 짝. 오른쪽만.'); }
+  },
+  room0: {
+    async bed0(g) { await g.say('내가 누운 모양으로 눌려 있다.'); },
+    async mirror0(g) { await g.closeup('p2'); await g.say('초상화 속 얼굴은 아직 그려지지 않았다. 옷만 내 것이다.'); },
+    async record(g) {
+      const f = g.S.f;
+      await g.closeup('record0');
+      if (!f.record0) {
+        f.record0 = 1; g.record('record0'); g.got('note6');
+        await g.say('기록 뒷장.', NOTES.note6, '“그 친구는 나중에 관리자가 되어, 그날을 지웠다. 자기 기억까지.”', '접수실 컴퓨터에 ‘원문 복원’이 켜지는 소리가 들린다.');
+      }
+    }
+  }
+});
+
+EVENTS.hall.door0 = async g => { g.sfx.rattle(); await g.say('배치도에서 긁혀 있던 문. 번호는 ‘0’.', '열쇠 구멍 너머에서 누가 이쪽을 보고 있다.'); };
+
+/* 떠돌아다니는 인형 (3장 뒤 · 벽 속을 다녀온 다음) */
+const DOLL_ROAM = { lobby: [4, 4], hall: [7, 2], bath: [3, 3], staff: [2, 4], archive: [4, 4] };
+const DOLL_ROOMS = Object.keys(DOLL_ROAM);
+const DOLL_ACTS = [
+  ['laugh', '인형이 여기 있다. 분명히 2호에 있었다.'],
+  ['hum', '인형의 입에서 자장가가 새어 나온다. 꿰맨 입은 그대로다.'],
+  ['knock', '인형의 손이 바닥을 두드린다. 세 번에서 멈춘다.'],
+  ['whisper', '귀를 가까이 대자, 내 목소리로 “삭제”라고 말한다.']
+];
+for (const r of DOLL_ROOMS) EVENTS[r].roamDoll = async g => {
+  const [kind, line] = DOLL_ACTS[(g.S.f.dollSeen || 0) % DOLL_ACTS.length];
+  g.S.f.dollSeen = (g.S.f.dollSeen || 0) + 1;
+  g.sfx.doll(kind); g.shake(5); await g.closeup('doll'); await g.say(line);
+};
+
+/* 객실 재방문: 그 방에 n번째 들어올 때 한 번씩 */
+const REVISIT = [
+  { room: 'lobby', n: 3, run: async g => { g.sfx.lock(); await g.say('카운터 위 펜이 아까와 반대 방향을 가리킨다.'); } },
+  { room: 'lobby', n: 6, run: async g => { g.behind(); await g.say('명부에 새 줄. “다녀오셨어요.”'); } },
+  { room: 'hall', n: 5, run: async g => { g.sfx.knock(0, .3); g.sfx.knock(.35, .3); g.sfx.knock(.7, .3); await g.wait(1200); } },
+  { room: 'bath', n: 4, run: async g => { g.sfx.breath(-.8); await g.say('거울에 손가락 글씨. “또 왔네.”'); } },
+  { room: 'room1', n: 3, run: async g => { g.sfx.creak(); await g.say('이불이 바닥까지 흘러내려 있다.'); } },
+  { room: 'room1', n: 4, run: async g => { g.sfx.doll('hum'); await g.say('옷장 안에서 누가 콧노래를 멈춘다.'); } },
+  { room: 'room', n: 3, run: async g => { g.sfx.doll('laugh'); await g.say('의자가 문 쪽으로 돌아가 있다. 인형은 침대 쪽을 본다.'); } },
+  { room: 'room', n: 4, run: async g => { g.sfx.doll('knock'); await g.say('인형이 서랍 앞까지 와 있다.'); } },
+  { room: 'office', n: 3, run: async g => { g.sfx.static(); await g.say('꺼진 모니터에 내 뒷모습이 비친다. 두 사람이다.'); } },
+  { room: 'staff', n: 2, run: async g => { g.sfx.breath(.8); await g.say('의자 하나가 빠져 있다. 아까는 모두 들어가 있었다.'); } }
+];
+
+/* 확장 구간 힌트 */
+function hintsAfter(S) {
+  const f = S.f;
+  if (!f.note3) return null;
+  if (!f.note4) return ['관리실에서 이어지는 휴게실을 보자.', '공지를 읽고 영수증의 내용을 떠올리자.', '2인 · 2호 · 02시 → 2202.'];
+  if (!f.power) return ['보일러실의 차단기.', '휴게실 탁자에서 퓨즈를 챙긴다.'];
+  if (!f.cctv) return ['전기가 들어왔다.', '관리실의 모니터를 본다.'];
+  if (!f.key0) return ['보관실 열쇠가 있다.', '보일러실 안쪽 문 → 삭제 후기 목록을 읽고 오른쪽 상자를 연다.'];
+  if (!f.note6) return ['복도에 문이 하나 늘었다.', '0호 안의 책상 기록을 읽는다.'];
+  if (!NEEDED.every(d => f[d])) return ['수첩의 ‘추리’에서 증거 두 개를 연결한다.', '명부+영수증, 사진+거울, 장부+삭제 목록.'];
+  return ['접수실 컴퓨터의 ‘원문 복원’.', '체크인 → 02:15 → 동트기 전 → 그 뒤의 밤들.', '직원 · 화면 · 0호 · 첫째 · 둘째 · 셋째 장.'];
+}
+</script>
+<script>
+/* ================= ENGINE: 상태 · 이동 · 충돌 · 렌더 · UI · 입력 ================= */
+(() => {
+const W = 640, H = 480, T = 48, WH = 104, SLOT = 'halfstar-v2';
+const cv = document.getElementById('game'), ctx = cv.getContext('2d'), live = document.getElementById('live');
+const layer = () => { const l = document.createElement('canvas'); l.width = W * 2; l.height = H * 2; const x = l.getContext('2d'); x.scale(2, 2); return [l, x]; };
+const [bg, bgx] = layer(), [dark, dx] = layer(), [shotL, shotX] = layer();
+const FONT = s => `${s}px "Gowun Batang","Noto Serif KR",serif`;
+
+/* ---------- 상태 ---------- */
+const fresh = () => ({ room: 'lobby', x: 1, y: 4, dir: 3, f: {} });
+let S = fresh(), mode = 'title', gen = 0;
+let P = { x: 1, y: 4, from: null, k: 1, step: 0 };
+let path = [], want = null, held = [];
+let ui = null;              // 지금 열린 창 (대사/선택/자물쇠/메뉴 …)
+let busy = 0;               // 사건 스크립트 실행 중
+let figure = null, glimpse = 0, follow = { left: 0, moving: false, pan: .6 };
+let holding = false, arrived = false, cause = 'open', caveat = 12;
+let timers = [], chase = null, hiding = null, ringing = false, scare = 0;
+let shakeAmp = 0, fade = 0, drainT = 0, ripple = 0, now = 0, toast = null, history = [];
+
+const room = () => ROOMS[S.room];
+const origin = (r = room()) => { return [Math.round((W - r.w * T) / 2), Math.round((H - (r.h * T + WH)) / 2) + WH]; };
+
+/* ---------- 물건 · 충돌 ---------- */
+function objects() {
+  const list = room().objects.filter(o => !o.when || o.when(S)).map(o => ({ ...o, x: o.at[0], y: o.at[1], w: o.at[2] || 1, d: o.at[3] || 1 }));
+  if (S.room === 'room') {
+    const [x, y, look] = DOLL_SPOTS[Math.min((S.f.visits || 1) - 1, DOLL_SPOTS.length - 1)];
+    if (!(x === 8 && y === 3)) list.push({ id: 'doll', x, y, w: 1, d: 1, look });
+    else { const ch = list.find(o => o.id === 'chair'); ch.id = 'doll'; ch.look = look; ch.sit = true; }
+  }
+  const dl = list.find(o => o.id === 'doll');
+  if (dl && S.f.note2) {
+    const vx = dl.x - S.x, vy = dl.y - S.y;
+    if (DIRS[S.dir][0] * vx + DIRS[S.dir][1] * vy <= 0) dl.look = vx > 1 ? 1 : vx < -1 ? 2 : 0;
+  }
+  if (S.room === 'hall' && chase && chase.stage === 2) for (const [x, y] of [[8, 0], [8, 1], [5, 1], [5, 2], [2, 0], [2, 1]]) list.push({ id: 'block', x, y, w: 1, d: 1, prop: 'crate' });
+  if (S.f.note3 && !chase && S.f.dollAt === S.room) { const [x, y] = DOLL_ROAM[S.room]; if (!(x === S.x && y === S.y)) list.push({ id: 'roamDoll', x, y, w: 1, d: 1, look: x > S.x ? 1 : x < S.x ? 2 : 0 }); }
+  if (S.room === 'secret' && !S.f.gone) list.push({ id: 'girl', x: 2, y: 0, w: 1, d: 1 });
+  return list;
+}
+const objAt = (x, y) => objects().find(o => x >= o.x && x < o.x + o.w && y >= o.y && y < o.y + o.d);
+const free = (x, y) => x >= 0 && y >= 0 && x < room().w && y < room().h && !objAt(x, y);
+function findPath(sx, sy, goal) {
+  const q = [[sx, sy]], prev = new Map([[sx + ',' + sy, null]]);
+  for (const [x, y] of q) {
+    if (goal(x, y)) { const out = []; let c = [x, y]; while (c[0] !== sx || c[1] !== sy) { out.unshift(c); c = prev.get(c + ''); } return out; }
+    for (const [nx, ny] of [[x, y + 1], [x - 1, y], [x + 1, y], [x, y - 1]])
+      if (!prev.has(nx + ',' + ny) && free(nx, ny)) { prev.set(nx + ',' + ny, [x, y]); q.push([nx, ny]); }
+  }
+  return null;
+}
+const DIRS = [[0, 1], [-1, 0], [1, 0], [0, -1]];
+const facing = () => objAt(S.x + DIRS[S.dir][0], S.y + DIRS[S.dir][1]);
+const interactable = o => o && (o.door || (EVENTS[S.room] || {})[o.id]);
+
+/* ---------- 사건 스크립트가 쓰는 API ---------- */
+const alive = g => g === gen;
+function open(o) { return new Promise(res => { ui = { ...o, res, born: now }; held = []; path = []; }); }
+function close(v) { const u = ui; ui = null; u && u.res(v); }
+const api = {
+  get S() { return S; },
+  sfx: Sound,
+  async say(...lines) { const g0 = gen; for (const l of lines) { if (!l || !alive(g0)) continue; live.textContent = l; await open({ type: 'say', text: l, shown: 0 }); } },
+  choose(text, items) { live.textContent = text + ' ' + items.join(', '); return open({ type: 'choice', text, items, sel: 0 }); },
+  keypad(title) { return open({ type: 'keypad', title, value: '', sel: 0 }); },
+  closeup(what) { toast = null; return open({ type: 'closeup', what }); },
+  wait(ms) { const g0 = gen; return new Promise(res => timers.push({ t: ms / 1000, res: () => alive(g0) && res() })); },
+  shake(a) { shakeAmp = Math.max(shakeAmp, a); },
+  ringing(v) { ringing = v; },
+  haunt(kind) {
+    if (kind === 'figure') { figure = { x: 10, y: 1 }; Sound.hush(true); }
+    else if (kind === 'glimpse') glimpse = 1.3;
+    else if (kind === 'follow') follow.left = 12;
+  },
+  got(id) { S.f[ITEMS[id].flag] = 1; Sound.get(); toast = { item: id, t: 3.2 }; },
+  record(id) { const e = EVIDENCE.find(e => e[0] === id); if (e) { toast = { s: `기록장 ${found(S)}/${EVIDENCE.length} · ${e[1]}`, t: 3 }; Sound.tone(392, .25, 'triangle', .07); } },
+  chapter(no, title) { live.textContent = no + ' ' + title; Sound.swell(55, 55, 2.2, 'sine', .3, .5); return open({ type: 'card', no, title }); },
+  behind() { Sound.behind(S.dir === 1 ? .9 : S.dir === 2 ? -.9 : .5); },
+  async playKnocks(groups) {
+    live.textContent = '두드리는 소리: ' + groups.join('번, ') + '번';
+    const u = { type: 'listen', dots: groups.map(() => 0) };
+    open(u); const mine = ui;
+    await api.wait(500);
+    for (let i = 0; i < groups.length; i++) {
+      for (let k = 0; k < groups[i]; k++) { Sound.knock(); shakeAmp = 4; mine.dots[i]++; await api.wait(330); }
+      await api.wait(750);
+    }
+    await api.wait(500); if (ui === mine) close();
+  },
+  knockInput(answer) { return open({ type: 'knock', answer, groups: [], last: 0 }); },
+  async drain() { drainT = 1; while (drainT > .02) { await api.wait(60); drainT -= .035; } drainT = 0; },
+  go(to, x, y, dir) { enterRoom(to, x, y, dir); },
+  chasing: () => !!chase,
+  stall(s) { if (chase) chase.wait = Math.max(chase.wait, s); },   /* 고개를 갸웃하는 동안이 도망칠 틈 */
+  async startChase() {
+    save('chase', 1);
+    Sound.hush(true);
+    await api.wait(1400);
+    Sound.arrive();
+    await api.wait(2500);
+    shakeAmp = 24; fade = .7;
+    chase = { stage: 1, x: 2, y: 4, wait: 2.0, beat: 0, foot: 0, t: 0 };
+    Sound.chaseStart();
+    await api.say('침대 쪽에 여자가 서 있다.', '숨을 곳이 없다. 복도로!');
+  },
+  cinema(slides) { return open({ type: 'cinema', slides, i: 0 }); },
+  order() {
+    const items = [...STORY].sort(() => Math.random() - .5);
+    return open({ type: 'order', items, picks: [], sel: 0 });
+  },
+  /* 실수가 쌓일수록 다가온다: 1) 등 뒤 2) 세 번의 노크 3) 눈앞 */
+  async provoke() {
+    const n = S.f.threat = (S.f.threat || 0) + 1;
+    if (n === 1) { api.behind(); await api.say('…방금, 무언가 이쪽을 알아챘다.'); }
+    else if (n === 2) { Sound.doll('knock'); shakeAmp = 10; await api.wait(1400); await api.say('똑. 똑. 똑. 세 번. 열어 주면 안 되는 쪽이다.', '한 번 더 틀리면 안 된다.'); }
+    else { S.f.threat = 0; await api.ambush(); }
+  },
+  async ambush() {
+    save('chase', 9);
+    const g0 = gen;
+    Sound.hush(true); await api.wait(900); Sound.arrive(); await api.wait(2500);
+    await api.say('불이 꺼진다. 바로 앞에 있다.', '움직이지 말고 숨을 참아야 한다.');
+    if (!alive(g0) || !(await holdBreath('closet'))) return;
+    hiding = null; Sound.hush(false);
+    await api.say('지나갔다.');
+  },
+  async midChase() {
+    chase = { stage: 5, mid: true, x: 4, y: 2, wait: 1.2, beat: 0, foot: 0, t: 0 };
+    save('chase', 5);
+    Sound.arrive(); shakeAmp = 18; Sound.chaseStart();
+    await api.say('이쪽을 본다. 관리실 사물함으로!');
+  },
+  async hide(where) {
+    if (Math.hypot(chase.x - S.x, chase.y - S.y) < 1.8) return caught('seen');
+    const mid = chase.mid;
+    chase = null; Sound.chaseStop();
+    if (!(await holdBreath(where))) return;
+    hiding = null; Sound.lock(); Sound.hush(false);
+    if (mid) { S.f.midDone = 1; return api.say('발소리가 보일러실 쪽으로 돌아갔다.', '전기는 아직 살아 있다.'); }
+    S.f.chaseDone = 1; ringing = true;
+    await api.say('갔다.', '접수실에서 전화벨이 울린다.');
+    await api.chapter('4장', '벽 속의 여자');
+  },
+  async end(title, text, after = [], art = null) { mode = 'end'; ui = null; Sound.hush(false); live.textContent = [title, text, ...after].join('. '); ending = { title, text, after, art, t: now }; }
+};
+let ending = null;
+
+/* 숨 참기. 성공하면 true, 들키면 false */
+async function holdBreath(where) {
+  const g0 = gen;
+  hiding = { where, since: now, phase: 'wait', air: 0 }; Sound.lock();
+  for (const d of [500, 600, 500]) { await api.wait(d); Sound.drag(-.8); Sound.heart(.4); }
+  if (!alive(g0)) return false;
+  hiding.phase = 'hold'; hiding.since2 = now; Sound.swell(48, 62, 3, 'sine', .5, 1.5);
+  for (const d of [200, 600, 600, 600, 600]) { await api.wait(d); Sound.heart(.6); Sound.drag(.2); }
+  await api.wait(200);
+  if (!alive(g0)) return false;
+  if (hiding.air < 1.5) { caught('breath'); return false; }
+  hiding.phase = 'gone'; Sound.hush(true); await api.wait(2200);
+  Sound.behind(.7); await api.wait(1200);
+  return alive(g0);
+}
+async function run(fn) {
+  if (busy || mode !== 'play') return;
+  const g0 = gen; busy++;
+  try { await fn(api); } finally { if (alive(g0)) busy--; }
+}
+const stage = () => ['note4', 'note5', 'note6', 'fuse', 'power', 'archiveKey', 'key0', 'record0', 'reviews', 'cctv', 'power', 'register', 'key1', 'drawerKey', 'log', 'bathKey', 'drained', 'valve', 'mirrorB', 'stopped', 'visits1', 'key', 'met', 'note1', 'note2', 'note3', 'chaseDone', 'heard', 'opened', 'gone', 'photo', 'steam'].map(k => S.f[k] || 0).join('');
+const examined = o => (S.f.seen || {})[S.room + o.id] === stage();
+function interact(o) {
+  path = []; want = null;
+  if (chase && o.door && o.door[0] !== EXIT[chase.stage]) { Sound.rattle(); toast = { s: '열리지 않는다!', t: 1.6 }; return; }
+  if (o.door && !(o.locked && !S.f[o.locked])) {
+    const [to, x, y, dir] = o.door; Sound.creak(); Sound.lock(); enterRoom(to, x, y, dir);
+    if (chase) advanceChase();
+    return;
+  }
+  const fn = (EVENTS[S.room] || {})[o.id];
+  if (fn) { held = []; Sound.blip(); (S.f.seen ||= {})[S.room + o.id] = stage(); run(async g => { await fn(g); if (S.f.seen) (S.f.seen)[S.room + o.id] = stage(); }); }
+}
+/* 가까이 가면 저절로 조사한다. 같은 진행 단계에서는 한 번만. */
+function autoLook() {
+  if (chase || hiding || busy || ui || mode !== 'play') return;
+  const order = [S.dir, ...[0, 1, 2, 3].filter(d => d !== S.dir)];
+  for (const d of order) {
+    const o = objAt(S.x + DIRS[d][0], S.y + DIRS[d][1]);
+    if (o && (!o.door || (o.locked && !S.f[o.locked])) && interactable(o) && !examined(o) && !(o.id === 'phone' && S.f.heard)) { S.dir = d; interact(o); return; }
+  }
+}
+function enterRoom(to, x, y, dir) {
+  S.room = to; S.x = x; S.y = y; S.dir = dir;
+  P = { x, y, from: null, k: 1, step: 0 };
+  path = []; want = null; held = []; history = []; fade = 1; figure = null; follow.moving = false; Sound.hush(false); buildBackground();
+  if (chase) return;
+  const visits = (S.f.v ||= {}); visits[to] = (visits[to] || 0) + 1;
+  if (S.f.note3) { const moves = S.f.moves = (S.f.moves || 0) + 1; const next = DOLL_ROOMS[(moves * 3) % DOLL_ROOMS.length]; S.f.dollAt = moves % 2 ? next : null; if (S.f.dollAt && S.f.seen) delete S.f.seen[S.f.dollAt + 'roamDoll']; }
+  const again = REVISIT.find(r => r.room === to && r.n === visits[to]);
+  if (ENTER[to] || again) run(async g => { if (ENTER[to]) await ENTER[to](g); if (again && !chase && mode === 'play') await again.run(g); });
+}
+
+/* ---------- 추격: 1) 2호 탈출  2) 불 꺼지는 복도  3) 접수실에서 관리실로 ---------- */
+const EXIT = { 1: 'hall', 2: 'lobby', 3: 'office', 5: 'office' };
+function advanceChase() {
+  const stage = chase.stage + 1;
+  if (stage > 3 || chase.mid) { Object.assign(chase, { stage: 4, x: -9, y: -9, wait: 999, next: null }); return; }   /* 관리실: 문 밖에서 온다 */
+  const at = stage === 2 ? { x: 11, y: 0, wait: 2.1 } : { x: 9, y: 0, wait: 2.3 };
+  Object.assign(chase, at, { stage, next: null, t: 0 });
+  save('chase', stage);
+  Sound.slam(); shakeAmp = 12;
+  toast = { s: stage === 2 ? '불이 꺼진다. 접수실까지 달려!' : '현관은 잠겼다. 열쇠걸이!', t: 3 };
+}
+function updateChase(dt) {
+  const c = chase; if (!c || ui || busy) return;
+  c.beat -= dt; c.foot -= dt; c.t += dt;
+  const dist = c.stage > 3 ? 3 : Math.hypot(c.x - P.x, c.y - P.y);
+  Sound.chaseLevel(Math.max(0, Math.min(1, 1 - (dist - 1) / 5)));
+  if (c.beat <= 0) { Sound.heart(Math.max(.15, .7 - dist * .08)); c.beat = Math.max(.32, dist * .13); }
+  if (c.stage > 3) {   /* 관리실: 곧 문이 열린다. 서둘러 숨어야 한다 */
+    const before = c.left ?? (c.left = 6.5);
+    c.left -= dt;
+    if (before > 3.5 && c.left <= 3.5) { Sound.rattle(); shakeAmp = 8; toast = { s: '문손잡이가 돌아간다. 사물함!', t: 2.5 }; }
+    if (before > 1.5 && c.left <= 1.5) { Sound.slam(); shakeAmp = 16; }
+    if (c.left <= 0) caught('open');
+    return;
+  }
+  if (c.wait > 0) { c.wait -= dt; return; }
+  if (c.foot <= 0) { Sound.drag(Math.max(-1, Math.min(1, (c.x - P.x) / 3))); c.foot = .55; }
+  if (dist < .8) return caught('open');
+  if (!c.next) { const p = findPath(Math.round(c.x), Math.round(c.y), (x, y) => x === S.x && y === S.y); c.next = p && p[0]; }
+  if (c.next) {
+    const ddx = c.next[0] - c.x, ddy = c.next[1] - c.y, l = Math.hypot(ddx, ddy), v = [0, 3.3, 3.5, 3.1, 0, 3.2][c.stage] * dt;
+    if (l <= v) { c.x = c.next[0]; c.y = c.next[1]; c.next = null; } else { c.x += ddx / l * v; c.y += ddy / l * v; }
+  }
+}
+function caught(why) {
+  cause = why; chase = null; hiding = null; scare = 1.6; mode = 'caught'; ui = null; gen++; busy = 0; timers = [];
+  Sound.chaseStop(); Sound.hush(false); Sound.sting(); Sound.slam(); Sound.swell(880, 620, 1.3, 'sawtooth', .12, .02); shakeAmp = 26;
+}
+const LESSON = {
+  open: '붙잡혔다. 노란 표시가 있는 곳으로 멈추지 말고 가자.',
+  seen: '눈앞에서 숨었다. 화면이 붉으면 먼저 돌아서 거리를 벌리자.',
+  breath: '숨소리를 들켰다. ‘숨 참아’가 뜨면 Z나 화면을 누르고 있자.'
+};
+/* ---------- 저장 ---------- */
+let checkpoint = null;
+function save(kind, stage) {
+  const data = JSON.stringify(S);
+  if (kind === 'chase') { checkpoint = { data, stage }; return; }
+  try { localStorage.setItem(SLOT, data); return true; } catch { return false; }
+}
+const saved = () => { try { const d = localStorage.getItem(SLOT); JSON.parse(d); return d; } catch { return null; } };
+function restore(data) {
+  gen++; busy = 0; timers = []; ui = null; holding = false; arrived = false; toast = null; Sound.chaseStop(); chase = null; hiding = null; ringing = false; ending = null; drainT = 0; scare = 0; figure = null; glimpse = 0; follow.left = 0; follow.moving = false; Sound.hush(false);
+  S = data ? JSON.parse(data) : fresh();
+  ringing = !!(S.f.chaseDone && !S.f.heard);
+  mode = 'play';
+  P = { x: S.x, y: S.y, from: null, k: 1, step: 0 }; history = []; fade = 1; buildBackground();
+}
+async function newGame() {
+  restore(null); checkpoint = null;
+  mode = 'intro'; const g0 = gen;
+  ui = null; busy = 1;
+  for (const l of ['3년 전, 나는 펜션 후기를 지우는 아르바이트를 했다.', '그중 하나. ★0.5 “밤마다 벽에서 누가 두드려요.”\n근거 없는 비방. 삭제.', '오늘, 그 펜션에서 예약 확인 문자가 왔다.\n내 이름으로.']) {
+    await api.say(l); if (!alive(g0)) return;
+  }
+  mode = 'play'; busy = 0; fade = 1;
+  run(async g => { await g.chapter('1장', '폐쇄된 숙박시설'); Sound.slam(); shakeAmp = 14; await g.say('쾅. 들어서자마자 현관이 닫혔다.', '카운터에 명부가 펼쳐져 있다.'); });
+}
+async function resumeChaseCheckpoint() {
+  const { data, stage } = checkpoint;
+  restore(data);
+  if (stage === 9) { S.f.threat = 0; return; }
+  if (stage === 5) { chase = { stage: 5, mid: true, x: 4, y: 2, wait: 1.6, beat: 0, foot: 0, t: 0 }; Sound.chaseStart(); return; }
+  if (stage === 1) return run(g => g.startChase());
+  chase = { stage, ...(stage === 2 ? { x: 11, y: 0, wait: 2.6 } : { x: 9, y: 0, wait: 3.6 }), beat: 0, foot: 0, t: 0 };
+  Sound.chaseStart();
+}
+
+/* ---------- 배경 (방마다 한 번만 그림) ---------- */
+function buildBackground(c = bgx, key = S.room) {
+  const r = ROOMS[key], [ox, oy] = origin(r); Art.use(c);
+  c.clearRect(0, 0, W, H); Art.flat(0, 0, W, H, '#07060c');
+  const rw = r.w * T, rh = r.h * T;
+  for (let y = 0; y < r.h; y++) for (let x = 0; x < r.w; x++) {
+    const px = ox + x * T, py = oy + y * T;
+    if (r.tile) { Art.rect(px, py, T, T, r.floor[(x + y) % 2], 0, 1); Art.flat(px + 3, py + 3, T - 8, 3, 'rgba(255,255,255,.13)'); }
+    else {
+      for (let i = 0; i < 3; i++) {
+        const n = (x * 7 + y * 13 + i * 5) % 9;
+        Art.flat(px, py + i * 16, T, 16, r.floor[n % 2]);
+        Art.flat(px, py + i * 16, T, 1.5, 'rgba(15,6,8,.55)');
+        Art.flat(px + (n * 11) % 44, py + i * 16, 1.5, 16, 'rgba(15,6,8,.5)');
+        if (n % 3 === 0) Art.path(k => { k.moveTo(px + 8, py + i * 16 + 9); k.quadraticCurveTo(px + 22, py + i * 16 + 6, px + 38, py + i * 16 + 10); }, 'rgba(255,210,170,.08)', 1.5);
+      }
+    }
+  }
+  if (r.rug) { const [a, b, w, h, col] = r.rug; Art.rect(ox + a * T, oy + b * T, w * T, h * T, col, 6);
+    Art.rect(ox + a * T + 8, oy + b * T + 8, w * T - 16, h * T - 16, null, 3, 1.5);
+    for (let i = 14; i < w * T - 14; i += 24) Art.poly([[ox + a * T + i, oy + (b + h / 2) * T], [ox + a * T + i + 6, oy + (b + h / 2) * T - 8], [ox + a * T + i + 12, oy + (b + h / 2) * T], [ox + a * T + i + 6, oy + (b + h / 2) * T + 8]], 'rgba(230,190,120,.22)', 0); }
+  /* 뒤쪽 벽: 앞면(벽지) + 윗면 */
+  const top = oy - WH;
+  Art.flat(ox, top, rw, WH, r.paper[0]);
+  if (r.tile) { for (let y = top; y < oy - 8; y += 20) for (let x = ox; x < ox + rw; x += 24) Art.rect(x, y, Math.min(24, ox + rw - x), 20, r.paper[(x / 24 + y / 20) & 1], 0, .6); }
+  else for (let x = ox + 6; x < ox + rw - 6; x += 24) {
+    Art.flat(x, top, 9, WH - 26, r.paper[1]);
+    for (let y = top + 14; y < oy - 34; y += 26) Art.oval(x + 18, y, 2, 3.5, 'rgba(235,205,160,.14)', 0);
+  }
+  Art.rect(ox, oy - 24, rw, 24, '#3a241f', 0); Art.flat(ox, oy - 22, rw, 3, 'rgba(255,220,180,.14)');
+  Art.rect(ox - 14, top - 16, rw + 28, 16, '#2a1e2c', 3);
+  /* 바닥 그늘 */
+  const gr = c.createLinearGradient(0, oy, 0, oy + 26); gr.addColorStop(0, 'rgba(8,3,12,.55)'); gr.addColorStop(1, 'rgba(8,3,12,0)');
+  Art.flat(ox, oy, rw, 26, gr);
+  /* 옆벽 · 앞벽 윗면 */
+  Art.rect(ox - 14, top, 14, WH + rh, '#2a1e2c', 3); Art.rect(ox + rw, top, 14, WH + rh, '#2a1e2c', 3);
+  const gaps = r.objects.filter(o => o.kind === 'gap').map(o => o.at[0]);
+  let x0 = -14;
+  for (const gx of [...gaps, null]) {
+    const x1 = gx === null ? rw + 14 : gx * T;
+    Art.rect(ox + x0, oy + rh, x1 - x0, 16, '#2a1e2c', 3); Art.flat(ox + x0 + 3, oy + rh + 3, x1 - x0 - 6, 2, 'rgba(255,230,230,.1)');
+    if (gx !== null) { Art.rect(ox + x1 + 4, oy + rh - 6, T - 8, 12, '#4f6b4a', 3, 1.5); x0 = x1 + T; }
+  }
+}
+
+/* ---------- 업데이트 ---------- */
+function update(dt) {
+  now += dt * 1000;
+  shakeAmp *= Math.pow(.03, dt); fade = Math.max(0, fade - dt * 2.2); ripple = Math.max(0, ripple - dt * 2); scare = Math.max(0, scare - dt);
+  for (const t of [...timers]) { t.t -= dt; if (t.t <= 0) { timers.splice(timers.indexOf(t), 1); t.res(); } }
+  if (ui && ui.type === 'say') { const before = ui.shown | 0; ui.shown = Math.min(ui.text.length, ui.shown + dt * 40); if ((ui.shown | 0) > before && (ui.shown | 0) % 3 === 0) Sound.blip(); }
+  if (toast && (toast.t -= dt) <= 0) toast = null;
+  if (mode !== 'play') return;
+  if (ringing && S.room === 'lobby' && (now % 2400) < dt * 1000) Sound.ring();
+  if (P.k < 1) {
+    P.k = Math.min(1, P.k + dt * 5.2); P.step += dt * 16;
+    P.x = P.from[0] + (S.x - P.from[0]) * P.k; P.y = P.from[1] + (S.y - P.from[1]) * P.k;
+  }
+  if (P.k >= 1 && arrived) { arrived = false; if (!want && !path.length) autoLook(); }
+  if (hiding && hiding.phase === 'hold' && holding) hiding.air += dt;
+  if (P.k >= 1 && !ui && !busy && !hiding) {
+    if (held.length) { path = []; want = null; tryMove(held[held.length - 1]); }
+    else if (path.length) { const [x, y] = path.shift(); S.dir = x < S.x ? 1 : x > S.x ? 2 : y < S.y ? 3 : 0; step(x, y); }
+    else if (want) { const o = want; want = null; faceTo(o); interact(o); }
+  }
+  updateChase(dt);
+  glimpse = Math.max(0, glimpse - dt);
+  if (figure && Math.abs(P.x - figure.x) < 3.6) { figure = null; S.f.prints = 1; Sound.hush(false); }  /* 다가가면 없다. 젖은 자국만 */
+  if (follow.moving && P.k >= 1 && !held.length && !path.length) {   /* 내가 멈춘 뒤, 한 걸음 더 */
+    follow.moving = false; api.wait(700).then(() => Sound.step(.2, follow.pan, 240));
+  }
+  if (S.room === 'bath' && !ui && (caveat -= dt) <= 0) { caveat = 14 + Math.random() * 12; Sound.groan(); }
+  const [ox, oy] = origin();
+  history.push({ t: now, x: ox + (P.x + .5) * T, row: P.y, dir: S.dir });
+  while (history.length > 1 && history[1].t < now - 350) history.shift();
+}
+function step(x, y) {
+  P.from = [S.x, S.y]; S.x = x; S.y = y; P.k = 0; arrived = true; Sound.step();
+  if (follow.left > 0) {
+    follow.left--; follow.moving = true; follow.pan = S.dir === 1 ? .85 : S.dir === 2 ? -.85 : .6;
+    api.wait(280).then(() => Sound.step(.12, follow.pan, 260));
+  }
+  if (STEP[S.room]) STEP[S.room](api, x, y);
+}
+function tryMove(d) {
+  S.dir = d;
+  const x = S.x + DIRS[d][0], y = S.y + DIRS[d][1];
+  if (free(x, y)) return step(x, y);
+  const o = objAt(x, y);
+  if (o && chase && o.door) { held = []; return interact(o); }
+  if (o && ['locker', 'wardrobe', 'closet1', 'patch', 'ledgerShelf', 'reviewShelf', 'deadShelf'].includes(o.id)) { held = []; return interact(o); }
+  if (o && o.door && !(o.locked && !S.f[o.locked])) { held = []; interact(o); }
+}
+function faceTo(o) {
+  if (o.y + o.d - 1 < S.y) S.dir = 3; else if (o.y > S.y) S.dir = 0; else if (o.x < S.x) S.dir = 1; else S.dir = 2;
+}
+
+/* ---------- 렌더 ---------- */
+function text(str, x, y, size = 22, color = '#efe8da', align = 'left') { ctx.font = FONT(size); ctx.fillStyle = color; ctx.textAlign = align; ctx.textBaseline = 'alphabetic'; ctx.fillText(str, x, y); }
+function wrap(str, width, size) {
+  ctx.font = FONT(size); const out = [];
+  for (const para of str.split('\n')) {
+    let line = '';
+    for (const word of para.split(' ')) { const t = line ? line + ' ' + word : word; if (ctx.measureText(t).width > width && line) { out.push(line); line = word; } else line = t; }
+    out.push(line);
+  }
+  return out;
+}
+function panel(x, y, w, h) { Art.rect(x, y, w, h, 'rgba(14,13,28,.96)', 8, 3); Art.rect(x + 4, y + 4, w - 8, h - 8, null, 6, 0); ctx.strokeStyle = '#b9aed6'; ctx.lineWidth = 2; ctx.beginPath(); ctx.roundRect(x + 4, y + 4, w - 8, h - 8, 6); ctx.stroke(); }
+let hits = [];            // 이번 프레임의 누를 수 있는 영역
+function button(x, y, w, h, label, on, act, size = 21) {
+  Art.rect(x, y, w, h, on ? '#4a3f6e' : '#1d1b34', 6, 2);
+  if (on) { ctx.strokeStyle = '#ffe9a8'; ctx.lineWidth = 3; ctx.beginPath(); ctx.roundRect(x - 2, y - 2, w + 4, h + 4, 8); ctx.stroke(); }
+  text(label, x + w / 2, y + h / 2 + size * .36, size, on ? '#ffe9a8' : '#efe8da', 'center');
+  hits.push({ x, y, w, h, act });
+}
+
+function drawWorld() {
+  const r = room(), [ox, oy] = origin();
+  Art.use(ctx); ctx.drawImage(bg, 0, 0, W, H);
+  const past = history[0];
+  const g = { S, t: now, glimpse, room: S.room, ringing, ripple, drainT, past, px: ox + (P.x + .5) * T };
+  const list = objects(), sorted = [];
+  for (const o of list) {
+    const x = ox + o.x * T, y = oy + o.y * T;
+    if (o.wall) { Art.wall[o.wall](x, oy, { ...o.opt }, g); continue; }
+    if (o.id === 'roamDoll') sorted.push([o.y + .9, () => Art.doll(x + 24, y + 40, o.look)]);
+    else if (o.id === 'doll') sorted.push([o.y + .9, () => { if (o.sit) Art.prop.chair(x, y, o, g); Art.doll(x + 24, y + (o.sit ? 22 : 40), o.look); }]);
+    else if (o.id === 'girl') sorted.push([o.y + .9, () => Art.person(x + 24, y + 40, 3, 0, { kind: 'girl', t: now })]);
+    else if (o.prop) sorted.push([o.id === 'bed' ? o.y + .2 : o.y + o.d - .5, () => Art.prop[o.prop](x, y, o, g)]);
+  }
+  if (S.room === 'bath' && !S.f.drained) sorted.push([-1, () => { for (let i = 0; i < 6; i++) Art.oval(ox + (1.6 + i * .55) * T, oy + (4.3 - i * .36) * T + (i % 2) * 9, 5, 8, 'rgba(20,45,60,.45)', 0); }]);
+  if (S.room === 'lobby' && !S.f.key) sorted.push([-1, () => { for (let i = 0; i < 7; i++) Art.oval(ox + (7.5 + Math.min(i, 3) * .6) * T + (i % 2) * 8, oy + (.2 + (i < 4 ? .55 - i * .1 : .1)) * T, 4.5, 7, 'rgba(120,190,215,.4)', 0); }]);
+  if (figure) sorted.push([figure.y + .5, () => Art.person(ox + (figure.x + .5) * T, oy + (figure.y + .8) * T, 0, 0, { kind: 'girl', t: 0 })]);
+  if (S.room === 'hall' && S.f.prints) sorted.push([-1, () => { for (let i = 0; i < 2; i++) Art.oval(ox + (10.35 + i * .3) * T, oy + 1.8 * T + i * 3, 4.5, 7, 'rgba(120,190,215,.5)', 0); }]);
+  if (!hiding) sorted.push([P.y + .5, () => Art.person(ox + (P.x + .5) * T, oy + (P.y + .8) * T, S.dir, P.step, { moving: P.k < 1, t: now })]);
+  if (chase && chase.stage !== 4) sorted.push([chase.y + .55, () => Art.person(ox + (chase.x + .5) * T + Math.sin(now / 37) * 1.5, oy + (chase.y + .8) * T, chase.y > P.y + .6 ? 3 : 0, now / 90, { kind: 'girl', moving: true, t: now })]);
+  sorted.sort((a, b) => a[0] - b[0]).forEach(s => s[1]());
+  lighting(ox, oy);
+  if (chase) {
+    for (const o of list) {
+      const label = o.id === 'locker' ? '숨기' : o.door && o.door[0] === EXIT[chase.stage] ? (S.room === 'room' ? '복도' : o.door[0] === 'office' ? (S.f.officeKey ? '관리실' : '') : '접수실') : o.id === 'rack' && chase.stage === 3 && !S.f.officeKey ? '열쇠' : '';
+      if (!label) continue;
+      const hx = ox + (o.x + (o.w || 1) / 2) * T, hy = o.kind === 'gap' ? oy + room().h * T - 20 : oy + Math.max(0, o.y) * T - (o.wall ? 100 : 40) + Math.sin(now / 150) * 3;
+      Art.rect(hx - 34, hy - 13, 68, 26, '#ffe9a8', 8, 2); text(label, hx, hy + 6, 16, INK, 'center');
+    }
+    const d = Math.hypot(chase.x - P.x, chase.y - P.y);
+    const v = ctx.createRadialGradient(320, 240, 160, 320, 240, 420); v.addColorStop(0, 'rgba(120,0,10,0)'); v.addColorStop(1, `rgba(150,0,14,${d < 1.8 ? .85 : .28})`);
+    ctx.fillStyle = v; ctx.fillRect(-9, -9, W + 18, H + 18);
+  }
+  if (mode === 'play' && !ui && !busy) {
+    const o = facing();
+    if (interactable(o) && !chase) {
+      const bx = ox + (P.x + .5) * T, by = oy + P.y * T - 36 + Math.sin(now / 200) * 3, old = o.door || examined(o);
+      Art.oval(bx, by, 10, 10, old ? '#8d86a6' : '#ffe9a8', 2); text(old ? '…' : '!', bx, by + (old ? 3 : 6), old ? 14 : 17, INK, 'center');
+    }
+  }
+}
+function lighting(ox, oy) {
+  const r = room(), flick = Math.sin(now / 130) * 3 + Math.sin(now / 47) * 2;
+  dx.globalCompositeOperation = 'source-over'; dx.clearRect(0, 0, W, H);
+  dx.fillStyle = `rgba(5,4,16,${chase ? .74 : S.f.note1 ? .62 : .52})`; dx.fillRect(0, 0, W, H);
+  dx.globalCompositeOperation = 'destination-out';
+  const hole = (x, y, rad, a = 1) => { const g = dx.createRadialGradient(x, y, rad * .2, x, y, rad); g.addColorStop(0, `rgba(0,0,0,${a})`); g.addColorStop(.6, `rgba(0,0,0,${a * .6})`); g.addColorStop(1, 'rgba(0,0,0,0)'); dx.fillStyle = g; dx.fillRect(x - rad, y - rad, rad * 2, rad * 2); };
+  if (!hiding) hole(ox + (P.x + .5) * T, oy + P.y * T, 190 + flick);
+  let lights = S.room === 'lobby' && S.f.heard ? r.lights.slice(1) : r.lights;
+  if (chase && chase.stage === 2) lights = [...r.lights].sort((a, b) => a[0] - b[0]).slice(0, Math.max(0, r.lights.length - Math.floor(chase.t / .7)));
+  for (const [x, y, rad] of lights) hole(ox + x * T, oy + y * T, rad * 1.5 + flick, .9);
+  ctx.drawImage(dark, 0, 0, W, H);
+  ctx.globalCompositeOperation = 'lighter';
+  for (const [x, y, rad] of lights) { const px = ox + x * T, py = oy + y * T, g = ctx.createRadialGradient(px, py, 4, px, py, rad); g.addColorStop(0, chase ? 'rgba(120,10,20,.22)' : 'rgba(120,78,30,.16)'); g.addColorStop(1, 'rgba(0,0,0,0)'); ctx.fillStyle = g; ctx.fillRect(px - rad, py - rad, rad * 2, rad * 2); }
+  ctx.globalCompositeOperation = 'source-over';
+  for (let i = 0; i < 24; i++) { const x = (i * 137 + now / (60 + i % 5 * 17)) % W, y = (i * 89 + Math.sin(now / 900 + i) * 22 + i * 7) % H; Art.flat(x, y, 1.5, 1.5, 'rgba(255,235,200,.22)'); }
+}
+function drawHiding() {
+  const t = (now - hiding.since) / 1000, bed = hiding.where === 'bed', ph = hiding.phase;
+  const th = ph === 'wait' ? -1 : (now - hiding.since2) / 1000;
+  Art.flat(0, 0, W, H, '#05040a');
+  Art.flat(0, 120, W, 240, '#1c1420'); Art.flat(0, 300, W, 60, '#2a1c1a');
+  if (ph === 'hold') {
+    const x = 700 - th * 200;
+    ctx.save(); ctx.translate(x, bed ? 325 : 420); ctx.scale(bed ? 5 : 4.6, bed ? 5 : 4.6); Art.person(0, 0, 1, now / 260, { kind: 'girl', moving: true, t: now }); ctx.restore();
+  }
+  if (ph === 'gone' && t > 0) { for (const ex of [276, 364]) { Art.oval(ex, 240, 26, (now - hiding.since2) > 4400 ? 18 : 3, '#d8d6dc', 2); Art.oval(ex + Math.sin(now / 260) * 8, 240, 9, (now - hiding.since2) > 4400 ? 11 : 2, '#050308', 0); } }
+  if (bed) { Art.flat(0, 0, W, 190, '#0b0710'); Art.flat(0, 190, W, 12, '#4a2a36'); Art.flat(0, 345, W, H, '#07050a'); }
+  else for (let y = -10; y < H; y += 62) Art.rect(-10, y + (y > 180 && y < 260 ? 16 : 0), W + 20, 24, '#140c0e', 0, 3);
+  if (ph === 'wait') text('발소리가 다가온다. 신호가 뜨면 길게 누른다.', W / 2, 440, 21, '#cfc6d8', 'center');
+  else if (ph === 'hold') {
+    text(holding ? '…' : '숨 참아! (Z 또는 화면 누르고 있기)', W / 2, 424, holding ? 26 : 24, '#ffe9a8', 'center');
+    Art.rect(220, 440, 200, 16, '#14121f', 6, 2); Art.flat(223, 443, 194 * Math.min(1, hiding.air / 1.5), 10, hiding.air >= 1.5 ? '#8fe0c8' : '#e8c468');
+  }
+}
+function drawCloseup(what) {
+  Art.flat(0, 0, W, H, 'rgba(3,2,8,.82)');
+  if (what === 'p0' || what === 'p1' || what === 'p2') {
+    const n = +what[1];
+    Art.rect(176, 26, 288, 364, '#9a7440', 8, 4); Art.rect(192, 42, 256, 332, '#3a2a18', 2, 3);
+    Paint.use(ctx); Paint.bust(200, 50, 1.2, { ...PORTRAITS[n], blank: n === 2 });
+    text(['눈이 이쪽을 따라온다.', '붉은 옷의 여자.', '얼굴이 아직 그려지지 않았다.'][n], 320, 440, 22, '#efe8da', 'center');
+  }
+  else if (what === 'cctv') drawCCTV();
+  else if (what === 'reviews') { drawPaper('삭제 처리 목록', ['2019-07  ★1 “옆방이 비었다는데 누가 씻어요.” — 처리: hj_park', '2021-03  ★1 “새벽에 사장님이 문을 잠갔어요.” — 처리: mk0412', '2023-01  ★0.5 “밤마다 복도 벽에서…” — 처리: 나', '2023-01  ★0.5 같은 글, 다시 올라옴 — 처리: 나', '2023-02  ★0.5 내용 없음. 두드리는 소리 파일 — 처리: 자동']); text('지운 것들.', 320, 448, 20, '#efe8da', 'center'); }
+  else if (what === 'record0') { drawPaper('객실 0호 · 숙박 기록', ['체크인  02:15', '투숙객  ' + '후기 관리자 (나)', '동행    없음 — 2호에서 혼자 옮겨 옴', '체크아웃  ________', '비고    “기억이 지워질 때까지 보관.”']); text('내 기록이다.', 320, 448, 20, '#efe8da', 'center'); }
+  else if (what === 'plan') {
+    Art.rect(80, 40, 480, 370, '#cfc2a0', 8, 4);
+    for (const [x, y, w, h, n] of [[110, 270, 200, 110, '접수실'], [310, 270, 90, 110, '관리실'], [110, 180, 420, 90, '복도'], [110, 70, 90, 110, '욕실'], [200, 70, 110, 110, '1호'], [310, 70, 110, 110, '2호'], [420, 70, 110, 110, '']]) { Art.rect(x, y, w, h, null, 0, 3); text(n, x + w / 2, y + h / 2 + 8, 22, '#3a2a20', 'center'); }
+    for (let i = 0; i < 9; i++) Art.path(k => { k.moveTo(428 + i * 4, 80 + i * 3); k.lineTo(500 + i * 3, 168 - i * 5); }, 'rgba(110,20,30,.8)', 2);
+    text('객실 배치도', 320, 450, 22, '#efe8da', 'center');
+  }
+  else if (what === 'twins') {
+    Art.rect(96, 36, 448, 368, '#ded6c2', 6, 4);
+    Paint.use(ctx);
+    Paint.bust(114, 56, 1.04, { hair: '#4a281c', dress: '#c4685a', bg: '#6f685c' });
+    Paint.bust(322, 56, 1.04, { hair: '#130c0e', dress: '#d8d4cc', bg: '#6f685c', look: -.4 });
+    for (let i = 0; i < 44; i++) Art.path(k => { k.moveTo(150 + (i * 23) % 96, 100 + (i * 7) % 40); k.lineTo(230 - (i * 17) % 90, 232 - (i * 11) % 60); }, 'rgba(236,230,214,.93)', 2 + i % 3);
+    ctx.fillStyle = 'rgba(96,74,40,.28)'; ctx.fillRect(114, 56, 416, 271);
+    text('2023. 01. 20.  둘이서', 320, 374, 20, '#3a2a20', 'center');
+    text('두 사람이 찍힌 사진.', 320, 448, 22, '#efe8da', 'center');
+  }
+  else if (what === 'clock') { Art.rect(190, 50, 260, 330, '#5b3424', 20, 4); Art.oval(320, 190, 108, 108, '#efe6cc', 4); Art.wall.hands(320, 190, 100, S.f.stopped ? null : now); Art.rect(260, 312, 120, 52, '#1f120e', 8); Art.oval(320, 338, 16, 16, '#d9b45a'); text(S.f.stopped ? '추가 멈춰 있다.' : '추가 흔들린다.', 320, 420, 22, '#efe8da', 'center'); }
+  else if (what === 'photo') drawPhoto();
+  else if (what === 'doll') {
+    const k = 1 + Math.min(.12, (now - ui.born) / 60000);
+    Art.oval(320, 230, 190, 190, 'rgba(60,8,16,.35)', 0);
+    ctx.save(); ctx.translate(320, 372); ctx.scale(5.4 * k, 5.4 * k); Art.doll(0, 0, 0); ctx.restore();
+    text('…웃고 있다.', 320, 454, 22, '#efe8da', 'center');
+  }
+  else { Art.rect(50, 30, 540, 370, '#8d8f96', 24, 4); Art.rect(70, 50, 500, 330, '#a9bcc2', 14);
+    ctx.save(); ctx.translate(320, 160); ctx.rotate(-.03); wrap(['“나는 아직 체크아웃하지 않았다.”', '“당신은 내 방에 들어온 적이 있다.”', NOTES.note1][S.f.mirrorText || 0], 420, 42).forEach((l, i) => text(l, Math.sin(i * 3) * 6, i * 66, 42, '#14252f', 'center')); ctx.restore();
+    for (let i = 0; i < 14; i++) { const x = 150 + i * 26; Art.path(k => { k.moveTo(x, 250 + (i * 37) % 80); k.lineTo(x + 1, 275 + (i * 37) % 80 + (i % 3) * 14); }, 'rgba(70,100,115,.35)', 2.5); }
+    text('거울 안쪽에서 쓴 글씨다.', 320, 440, 22, '#efe8da', 'center'); }
+  hits.push({ x: 0, y: 0, w: W, h: H, act: confirm });
+}
+/* 사진: 게임 속 복도를 같은 그림 그대로 찍는다 */
+function drawPhoto() {
+  const n = S.f.photo || 0, r = ROOMS.hall, [ox, oy] = origin(r);
+  shotX.clearRect(0, 0, W, H); buildBackground(shotX, 'hall');
+  for (const o of r.objects) if (o.wall && o.wall !== 'photo') Art.wall[o.wall](ox + o.at[0] * T, oy, { ...o.opt }, { S: { f: {} }, t: 0, room: 'hall', px: ox + 250, ripple: 0 });
+  Art.owner(ox + 4.6 * T, oy + 2.6 * T);
+  Paint.use(shotX);
+  if (n < 2) Paint.figure(ox + 6.7 * T, oy + 2.3 * T, 150, { coat: '#d8d4cc', hair: '#0b080a', skin: '#b9bcc4', leg: '#a4a7b0' });
+  if (n) Paint.figure(ox + 8.5 * T, oy + 1.9 * T, 140, { coat: '#c4685a', hair: '#4a281c', back: true });
+  if (n > 1) Paint.figure(ox + 9.2 * T, oy + 2.55 * T, 156, { coat: '#d8d4cc', hair: '#0b080a', skin: '#b9bcc4', leg: '#a4a7b0' });
+  Art.use(ctx);
+  const sx = ox + 3.6 * T, sy = oy - 104, sw = 6.8 * T, sh = 250;
+  Art.rect(22, 18, 596, 394, '#8a6a42', 8, 4);
+  ctx.save(); ctx.filter = 'sepia(.55) contrast(1.08) brightness(1.12)';
+  ctx.drawImage(shotL, sx * 2, sy * 2, sw * 2, sh * 2, 44, 40, 552, 350); ctx.restore();
+  const v = ctx.createRadialGradient(320, 215, 120, 320, 215, 340); v.addColorStop(0, 'rgba(30,16,4,0)'); v.addColorStop(1, 'rgba(30,16,4,.7)');
+  ctx.fillStyle = v; ctx.fillRect(44, 40, 552, 350);
+  for (let i = 0; i < 160; i++) Art.flat(44 + (i * 173) % 550, 40 + (i * 97) % 348, 1.5, 1.5, 'rgba(255,240,210,.22)');
+  text(n ? '복도에서 찍은 사진.' : '복도에서 찍은 사진. 두 사람.', 320, 450, 22, '#efe8da', 'center');
+}
+function dots(groups, cx, y) {
+  let x = cx - (groups.reduce((a, n) => a + n * 24, 0) + Math.max(0, groups.length - 1) * 30) / 2;
+  for (const n of groups) { for (let i = 0; i < n; i++) { Art.oval(x + 12, y, 8, 8, '#ffe9a8', 2); x += 24; } x += 30; }
+}
+function icon(id, x, y) {
+  if (id === 'fuse') { Art.rect(x - 16, y - 8, 32, 16, '#d8e4e8', 5, 2); Art.rect(x - 20, y - 9, 8, 18, '#c9a94e', 2, 1.5); Art.rect(x + 12, y - 9, 8, 18, '#c9a94e', 2, 1.5); }
+  else if (id === 'archiveKey' || id === 'key0') { const col = id === 'key0' ? '#7a7286' : '#b89a6a'; Art.path(k => k.arc(x - 10, y, 8, 0, 7), col, 6); Art.rect(x - 3, y - 3, 24, 6, col, 1, 1.5); Art.rect(x + 14, y + 3, 4, 7, col, 1, 1.5); }
+  else if (id === 'hanger') { Art.path(k => { k.moveTo(x, y - 8); k.lineTo(x - 24, y + 10); k.lineTo(x + 24, y + 10); k.closePath(); k.moveTo(x, y - 8); k.quadraticCurveTo(x + 10, y - 16, x, y - 20); }, '#b8bec6', 3); }
+  else if (id === 'valve') { Art.oval(x, y, 15, 15, '#c4474a', 2); Art.rect(x - 3, y - 20, 6, 40, '#c4474a', 1, 1.5); Art.rect(x - 20, y - 3, 40, 6, '#c4474a', 1, 1.5); Art.oval(x, y, 5, 5, '#aab0b8', 1.5); }
+  else if (id === 'key1' || id === 'bathKey' || id === 'officeKey' || id === 'drawerKey') { const col = { key1: '#d8d0b0', bathKey: '#8fb8c8', officeKey: '#8aa878', drawerKey: '#c98a5a' }[id]; Art.path(k => k.arc(x - 10, y, 8, 0, 7), col, 6); Art.rect(x - 3, y - 3, 24, 6, col, 1, 1.5); Art.rect(x + 14, y + 3, 4, 7, col, 1, 1.5); }
+  else if (id === 'key') { Art.path(k => k.arc(x - 10, y, 9, 0, 7), '#e3c25c', 6); Art.rect(x - 2, y - 3, 26, 6, '#e3c25c', 1, 1.5); Art.rect(x + 14, y + 3, 5, 8, '#e3c25c', 1, 1.5); Art.rect(x + 21, y + 3, 4, 6, '#e3c25c', 1, 1.5); }
+  else if (id === 'ticket') { Art.rect(x - 24, y - 13, 48, 26, '#d8c9a0', 3, 2); Art.flat(x - 18, y - 6, 24, 3, '#6a4a3a'); Art.flat(x - 18, y + 2, 16, 3, '#6a4a3a'); Art.path(k => { k.moveTo(x + 11, y - 13); k.lineTo(x + 11, y + 13); }, '#8a7a5a', 1.5); }
+  else { Art.poly([[x - 16, y - 20], [x + 14, y - 22], [x + 17, y + 19], [x + 6, y + 14], [x - 2, y + 22], [x - 17, y + 17]], '#ece4cc', 2); for (let i = 0; i < 4; i++) Art.flat(x - 10, y - 12 + i * 7, 20 - (i % 2) * 6, 2, '#5a4a50'); text(id.slice(-1), x + 10, y + 12, 14, '#8a2030', 'center'); }
+}
+const owned = () => Object.keys(ITEMS).filter(id => S.f[ITEMS[id].flag] && !S.f[ITEMS[id].done]);
+function drawBag(u) {
+  Art.flat(0, 0, W, H, 'rgba(3,2,8,.7)'); panel(60, 40, 520, 400);
+  text('가방', 96, 84, 26, '#e8c468');
+  const list = owned();
+  for (let i = 0; i < 18; i++) {
+    const x = 88 + (i % 6) * 78, y = 100 + (i / 6 | 0) * 52, id = list[i];
+    Art.rect(x, y, 72, 48, id && i === u.sel ? '#4a3f6e' : '#12101f', 8, 2);
+    if (id) { icon(id, x + 36, y + 24); hits.push({ x, y, w: 72, h: 48, act: () => { u.sel = i; Sound.move(); } });
+      if (i === u.sel) { ctx.strokeStyle = '#ffe9a8'; ctx.lineWidth = 3; ctx.strokeRect(x, y, 72, 48); } }
+  }
+  const cur = list[u.sel];
+  if (cur) { text(ITEMS[cur].name, 96, 268, 22, '#ffe9a8'); wrap(ITEMS[cur].desc, 448, 20).forEach((l, i) => text(l, 96, 302 + i * 30, 20)); }
+  else text('아직 아무것도 없다.', 320, 250, 20, '#a59cc0', 'center');
+  button(250, 382, 140, 42, '닫기 (X)', true, () => { Sound.cancel(); close(); }, 19);
+}
+function nextSlide(u) {
+  if (now - u.born < 450) return;
+  if (++u.i >= u.slides.length) return close();
+  u.born = now;
+  const s = u.slides[u.i]; live.textContent = (s.lines || []).join(' ');
+  if (s.sound) s.sound(Sound);
+}
+function drawCinema(u) {
+  const s = u.slides[u.i], age = (now - u.born) / 1000;
+  Art.flat(0, 0, W, H, '#05040a');
+  const z = 1 + Math.min(.05, age * .004);
+  if (s.art) ctx.drawImage(painted(s.art, s.opt), (W - W * z) / 2, (H - H * z) / 2, W * z, H * z);
+  if (s.review) drawReview(s.review, age);
+  const lines = (s.lines || []).flatMap(l => wrap(l, 604, 18));
+  if (lines.length && s.review) lines.forEach((l, i) => text(l, 320, H - 26 - (lines.length - 1 - i) * 26, 18, '#f2ecdf', 'center'));
+  else if (lines.length) {
+    const top = H - 34 - lines.length * 29;
+    const g = ctx.createLinearGradient(0, top - 40, 0, H); g.addColorStop(0, 'rgba(3,2,6,0)'); g.addColorStop(.35, 'rgba(3,2,6,.82)'); g.addColorStop(1, 'rgba(3,2,6,.95)');
+    ctx.fillStyle = g; ctx.fillRect(0, top - 40, W, H - top + 40);
+    lines.forEach((l, i) => { ctx.globalAlpha = Math.max(0, Math.min(1, age * 2 - i * .5)); text(l, 320, top + 8 + i * 29, 18, '#f2ecdf', 'center'); ctx.globalAlpha = 1; });
+  }
+  text('Z · 화면 누르기 ▸', 628, H - 8, 12, '#8d86a6', 'right');
+  if (age < .5) Art.flat(0, 0, W, H, `rgba(3,2,6,${1 - age * 2})`);
+  hits.push({ x: 0, y: 0, w: W, h: H, act: () => nextSlide(u) });
+}
+function drawReview(r, age) {
+  if (!r) return;
+  Art.flat(0, 0, W, H, 'rgba(4,3,10,.62)');
+  Art.rect(84, 12, 472, 406, '#f3efe6', 14, 3);
+  text('숲속 펜션 · 방문자 후기', 108, 40, 15, '#6a6470'); Art.flat(108, 50, 424, 1.5, '#cfc8bc');
+  text(r.stars, 108, 76, 20, '#c98a1a'); text(r.author + '  ·  ' + r.date, 532, 74, 13, '#6a6470', 'right');
+  let y = 104;
+  for (const l of r.body.flatMap(t => wrap(t, 424, 15))) { text(l, 108, y, 15, '#221a20'); y += 22; }
+  if (r.status) { text(r.status, 108, y + 6, 14, '#a03a44'); y += 22; }
+  (r.replies || []).forEach(([who, msg], i) => {
+    if (age < .8 + i * 1.1) return;
+    const ls = wrap(msg, 384, 14), h = 28 + ls.length * 20;
+    Art.rect(120, y, 412, h, '#e4ded2', 8, 1.5); text('↳ ' + who, 134, y + 18, 12, '#8a2030');
+    ls.forEach((l, j) => text(l, 134, y + 38 + j * 20, 14, '#221a20')); y += h + 6;
+  });
+}
+function drawBoard(u) {
+  Art.flat(0, 0, W, H, 'rgba(3,2,8,.82)'); panel(24, 10, 592, 460);
+  text('추리 · 서로 이어지는 증거 두 개를 고른다', 320, 42, 19, '#e8c468', 'center');
+  u.acts = [];
+  EVIDENCE.forEach(([id, name], i) => {
+    const x = 44 + (i / 7 | 0) * 280, y = 54 + (i % 7) * 34, has = S.f[id], on = u.picks.includes(id);
+    const act = () => { if (!has) return Sound.cancel(); Sound.move(); u.sel = i; u.picks = on ? u.picks.filter(p => p !== id) : [...u.picks, id].slice(-2); u.msg = has ? EVIDENCE[i][2] : ''; };
+    u.acts.push(act);
+    button(x, y, 272, 30, (on ? '● ' : '') + (has ? name : '？？？'), u.sel === i, act, 16);
+  });
+  wrap(u.msg, 540, 16).forEach((l, i) => text(l, 320, 314 + i * 22, 16, '#efe8da', 'center'));
+  const done = DEDUCTIONS.filter(d => S.f[d.id]);
+  done.forEach((d, i) => text('✓ ' + d.text, 44, 350 + i * 18, 13, '#8fe0c8'));
+  const link = () => {
+    if (u.picks.length < 2) { u.msg = '두 개를 골라야 한다.'; return Sound.cancel(); }
+    const d = DEDUCTIONS.find(d => d.pair.every(p => u.picks.includes(p)));
+    if (!d) { u.msg = '이 둘은 아직 이어지지 않는다.'; u.picks = []; return Sound.cancel(); }
+    S.f[d.id] = 1; u.msg = d.text; u.picks = []; Sound.get();
+  };
+  u.acts.push(link, () => { Sound.cancel(); close(); });
+  button(170, 438, 140, 28, '연결하기', u.sel === 14, link, 16);
+  button(330, 438, 140, 28, '닫기 (X)', u.sel === 15, () => { Sound.cancel(); close(); }, 16);
+}
+function drawOrder(u) {
+  Art.flat(0, 0, W, H, '#07060c'); panel(24, 10, 592, 460);
+  text('원문 복원 · 일어난 순서대로 누른다', 320, 44, 20, '#e8c468', 'center');
+  u.acts = [];
+  u.items.forEach((k, i) => {
+    const y = 60 + i * 60, n = u.picks.indexOf(k);
+    const act = () => { u.sel = i; Sound.move(); if (n >= 0) u.picks.splice(n, 1); else u.picks.push(k); };
+    u.acts.push(act);
+    button(42, y, 556, 52, '', u.sel === i, act);
+    text(n >= 0 ? String(n + 1) : '·', 66, y + 34, 22, '#ffe9a8', 'center');
+    wrap(NOTES[k], 490, 16).forEach((l, j, all) => text(l, 92, y + (all.length > 1 ? 22 : 32) + j * 20, 16));
+  });
+  const send = () => { if (u.picks.length < 6) return Sound.cancel(); close(u.picks); };
+  u.acts.push(() => { u.picks = []; Sound.cancel(); }, send, () => { Sound.cancel(); close(null); });
+  [['다시', 90], ['복원하기', 250], ['그만', 410]].forEach(([l, x], i) => button(x, 428, 140, 34, l, u.sel === 6 + i, u.acts[6 + i], 17));
+}
+/* 다른 방의 모습을 그대로 찍어 작은 화면에 */
+function roomShot(key, dx, dy, dw, dh, extra) {
+  const r = ROOMS[key], [ox, oy] = origin(r);
+  shotX.clearRect(0, 0, W, H); buildBackground(shotX, key);
+  const g = { S: { f: {} }, t: now, room: key, px: ox + 100, ripple: 0, drainT: 0 };
+  for (const o of r.objects) { if (o.when) continue; const x = ox + o.at[0] * T; if (o.wall) Art.wall[o.wall](x, oy, { ...o.opt }, g); else if (o.prop) Art.prop[o.prop](x, oy + o.at[1] * T, o, g); }
+  if (extra) extra(ox, oy);
+  Art.use(ctx);
+  const sw = r.w * T + 40, sh = r.h * T + WH + 30;
+  ctx.drawImage(shotL, (ox - 20) * 2, (oy - WH - 14) * 2, sw * 2, sh * 2, dx, dy, dw, dh);
+}
+function drawCCTV() {
+  Art.rect(24, 24, 592, 396, '#23262c', 10, 4);
+  [['lobby', '01 접수실'], ['bath', '02 욕실'], ['room', '03  2호  02:15'], ['hall', '04 복도']].forEach(([k, label], i) => {
+    const x = 40 + (i % 2) * 284, y = 40 + (i / 2 | 0) * 186;
+    ctx.save(); ctx.filter = 'grayscale(1) brightness(.9)';
+    roomShot(k, x, y, 276, 178, (ox, oy) => {
+      if (k === 'bath') Art.person(ox + 2.5 * T, oy + 2.6 * T, 0, 0, { kind: 'girl', t: 0 });
+      if (k === 'hall') { Art.wall.door(ox + 10 * T, oy, { label: '0', color: '#2c2630' }); Art.person(ox + 10.5 * T, oy + .9 * T, 3, 0, { kind: 'girl', t: 0 }); }
+    });
+    ctx.restore();
+    for (let l = 0; l < 178; l += 4) Art.flat(x, y + l, 276, 1.5, 'rgba(0,0,0,.28)');
+    Art.flat(x, y + ((now / 18 + i * 40) % 170), 276, 6, 'rgba(210,255,235,.12)');
+    text(label, x + 8, y + 20, 14, '#bfffd8');
+  });
+  text('CCTV · 녹화 중', 320, 448, 20, '#efe8da', 'center');
+}
+function drawPaper(title, lines) {
+  Art.rect(100, 36, 440, 380, '#e2d9c2', 6, 4);
+  text(title, 320, 80, 22, '#3a2420', 'center'); Art.flat(130, 94, 380, 2, '#8a2030');
+  let y = 130; for (const s of lines) for (const l of wrap(s, 390, 17)) { text(l, 126, y, 17, '#2a1c1a'); y += 30; }
+}
+function drawUI() {
+  if (!ui) return;
+  const u = ui, low = mode === 'play' && P.y > room().h / 2;
+  if (u.type === 'say') {
+    const lines = wrap(u.text, 556, 22), h = Math.max(96, lines.length * 34 + 40), y = mode === 'intro' ? 240 - h / 2 : low ? 12 : H - h - 10;
+    panel(22, y, 596, h);
+    let left = u.shown | 0;
+    lines.forEach((l, i) => { text(l.slice(0, Math.max(0, left)), 42, y + 42 + i * 34); left -= l.length + 1; });
+    if (u.shown >= u.text.length) text('▼', 592, y + h - 16 + Math.sin(now / 180) * 2, 16, '#ffe9a8', 'center');
+    hits.push({ x: 0, y: 0, w: W, h: H, act: confirm });
+  } else if (u.type === 'choice') {
+    const lines = wrap(u.text, 500, 21), h = lines.length * 30 + u.items.length * 50 + 42, y = H - h - 10;
+    panel(60, y, 520, h);
+    lines.forEach((l, i) => text(l, 320, y + 36 + i * 30, 21, '#efe8da', 'center'));
+    u.items.forEach((it, i) => button(110, y + lines.length * 30 + 24 + i * 50, 420, 42, it, i === u.sel, () => close(i)));
+  } else if (u.type === 'keypad') {
+    panel(178, 30, 284, 424); text(u.title, 320, 66, 21, '#e8c468', 'center');
+    for (let i = 0; i < 4; i++) { Art.rect(214 + i * 55, 82, 46, 48, '#05040c', 5, 2); text(u.value[i] || '', 237 + i * 55, 116, 28, '#8fe0c8', 'center'); }
+    ['1', '2', '3', '4', '5', '6', '7', '8', '9', '지움', '0', '닫기'].forEach((k, i) =>
+      button(208 + (i % 3) * 77, 146 + (i / 3 | 0) * 75, 70, 66, k, i === u.sel, () => press(k), k.length > 1 ? 18 : 28));
+  } else if (u.type === 'listen' || u.type === 'knock') {
+    panel(70, 254, 500, 216);
+    const groups = u.type === 'listen' ? u.dots : u.groups;
+    text(u.type === 'listen' ? '♪ 귀를 기울인다' : '들은 대로 두드리자. 묶음 사이에 ‘쉬기’.', 320, 288, 19, '#e8c468', 'center');
+    dots(groups, 320, 320);
+    if (u.type === 'knock') {
+      if (u.brk) text('(쉼)', 540, 326, 16, '#a59cc0', 'right');
+      button(92, 344, 224, 56, '두드리기 (Z)', false, () => knockAct('hit'));
+      button(324, 344, 224, 56, '쉬기 (X)', false, () => knockAct('rest'));
+      button(92, 410, 130, 46, '지우기', false, () => knockAct('clear'), 19);
+      button(234, 410, 188, 46, '대답하기 (Enter)', true, () => knockAct('send'), 19);
+      button(434, 410, 114, 46, '그만', false, () => knockAct('quit'), 19);
+    }
+  } else if (u.type === 'closeup') drawCloseup(u.what);
+  else if (u.type === 'menu') drawMenu(u);
+  else if (u.type === 'bag') drawBag(u);
+  else if (u.type === 'cinema') drawCinema(u);
+  else if (u.type === 'board') drawBoard(u);
+  else if (u.type === 'order') drawOrder(u);
+  else if (u.type === 'card') {
+    const a = Math.min(1, (now - u.born) / 700);
+    Art.flat(0, 0, W, H, '#05040a'); ctx.globalAlpha = a;
+    text(u.no, 320, 212, 24, '#e8c468', 'center'); text(u.title, 320, 266, 40, '#efe8da', 'center');
+    Art.flat(220, 294, 200 * a, 2, '#8a2030'); ctx.globalAlpha = 1;
+    hits.push({ x: 0, y: 0, w: W, h: H, act: confirm });
+  }
+}
+function drawMenu(u) {
+  Art.flat(0, 0, W, H, 'rgba(3,2,8,.7)'); panel(60, 24, 520, 432);
+  text('수첩', 96, 66, 26, '#e8c468');
+  button(398, 40, 160, 36, u.page ? '단서 보기' : `사건 기록 ${found(S)}/${EVIDENCE.length}`, false, () => { u.page = !u.page; u.hint = ''; Sound.move(); }, 17);
+  button(228, 40, 160, 36, `추리 ${solved(S)}/${DEDUCTIONS.length}`, false, () => { close(); open({ type: 'board', sel: 0, picks: [], msg: '' }); }, 17);
+  if (u.page) {
+    text('사건번호 #0215', 96, 100, 18, '#cfc6e0');
+    EVIDENCE.forEach(([id, name], i) => { const x = 96 + (i / 7 | 0) * 230, yy = 140 + (i % 7) * 34, has = S.f[id]; text(has ? name : '？？？', x, yy, 18, has ? '#ffe9a8' : '#6c6488'); });
+    text('내용을 다시 보고 연결하려면 ‘추리’', 320, 386, 15, '#a59cc0', 'center');
+    button(250, 404, 140, 40, '닫기', true, () => { Sound.cancel(); close(); }, 19);
+    u.acts = null; return;
+  }
+  text('목표 · ' + goal(S), 96, 100, 18, '#cfc6e0');
+  text('단서', 96, 136, 19, '#b9aed6');
+  let y = 168;
+  const row = (s) => { wrap(s, 440, 18).forEach(l => { text(l, 96, y, 18); y += 26; }); y += 6; };
+  if (S.f.sawClock) { Art.oval(108, y - 6, 14, 14, '#efe6cc', 2); Art.wall.hands(108, y - 6, 12); text('접수실 시계: 2시 15분에 멈춰 있다', 132, y, 18); y += 34; }
+  if (S.f.diary) row('2호 일기: 시계를 멈춘 시각을 서랍에 걸었다');
+  if (S.f.heard) { text('전화 속 두드림', 96, y, 18); dots(KNOCKS, 350, y - 6); y += 32; }
+  if (!S.f.sawClock && !S.f.diary && !S.f.heard) text('아직 적은 것이 없다.', 96, y, 18, '#6c6488');
+  if (u.hint) wrap(u.hint, 450, 18).forEach((l, i) => text(l, 96, 306 + i * 26, 18, '#ffe9a8'));
+  const labels = [['힌트', () => { const h = hints(); u.hint = h[Math.min(u.level, h.length - 1)]; u.level++; }],
+    ['저장', () => { u.hint = chase ? '지금은 저장할 수 없다.' : save() ? '저장했다.' : '이 브라우저에서는 저장할 수 없다.'; }],
+    ['불러오기', () => { const d = saved(); if (d) restore(d); else u.hint = '저장 기록이 없다.'; }],
+    [Sound.muted ? '소리 켜기' : '소리 끄기', () => Sound.toggle()],
+    ['타이틀로', () => { restore(null); mode = 'title'; }],
+    ['닫기', () => { Sound.cancel(); close(); }]];
+  labels.forEach(([l, act], i) => button(90 + (i % 3) * 157, 358 + (i / 3 | 0) * 46, 148, 40, l, i === u.sel, act, 19));
+  u.acts = labels.map(l => l[1]);
+}
+function hints() {
+  const f = S.f, h = (a, b) => [a, b];
+  const later = hintsAfter(S); if (later) return later;
+  if (f.chaseDone) {
+    if (!f.heard) return h('벨이 울린다.', '접수실 벽 전화를 받자.');
+    if (!f.opened) return ['벽지가 어색한 곳이 있었다.', '복도의 어긋난 벽지 앞에서 두드린다.', '세 번 · 쉬기 · 한 번 · 쉬기 · 두 번, 그리고 대답하기.'];
+    if (!f.note3) return h('벽 속에 누가 있다.', '서 있는 사람에게 말을 걸자.');
+    return h('삭제한 후기는 어디에 있었지?', '접수실 책상의 컴퓨터를 조사한다.');
+  }
+  if (!f.register) return h('접수실에서 가장 먼저 볼 것.', '책상을 조사한다.');
+  if (!f.key1) return h('벽의 열쇠걸이.', '열쇠걸이를 조사한다.');
+  if (!f.drawerKey) return h('1호 열쇠가 생겼다.', '1호 옷장을 연다.');
+  if (!f.log) return h('작은 열쇠가 맞는 곳.', '접수실 책상 서랍.');
+  if (!f.bathKey) return h('일지에 열쇠 위치가 있다.', '1호 침대의 베개 밑.');
+  if (!f.drained) return h('욕실의 검은 욕조.', '마개 줄을 당긴다.');
+  if (!f.key) return h('옷걸이를 가지고 있다.', '욕조 배수구를 다시 조사한다.');
+  if (!f.valve) return h('세면대 손잡이가 없다.', '변기 물통 안을 본다.');
+  if (!f.mirrorA) return h('이제 물이 나올 것이다.', '세면대에서 뜨거운 물.');
+  if (!f.note1) return h('방을 나갔다 오면 달라지는 것이 있다.', '복도에 나갔다가 거울을 다시 본다.');
+  if (!f.diary) return h('2호의 책상.', '일기를 읽는다.');
+  if (!f.stopped) return ['시각은 시계에서.', '2호의 탁상시계를 보고, 접수실에 다녀오자.'];
+  return ['접수실 괘종시계의 바늘.', '새벽 2시 15분 → 0215.'];
+}
+function drawTitle() {
+  Art.use(ctx); Art.flat(0, 0, W, H, '#090811');
+  Art.rect(248, 120, 144, 190, '#2a1714', 6, 3); Art.rect(260, 132, 120, 178, '#4a2a26', 3);
+  Art.oval(362, 228, 6, 6, '#e8c468');
+  const k = now % 3400 < 900 && (now % 300 < 90);
+  if (k) for (let i = 1; i < 4; i++) Art.path(q => q.arc(320, 205, 36 + i * 17, 0, 7), 'rgba(230,220,255,.12)', 2);
+  Art.flat(262, 310, 116, 4, '#ffcf7a');
+  text('별점 0.5점 펜션의 안내문', 320, 76, 34, '#efe8da', 'center');
+  text('★☆☆☆☆', 320, 104, 18, '#e8c468', 'center');
+  const items = [['처음부터', newGame]]; if (saved()) items.push(['이어하기', () => restore(saved())]);
+  items.forEach(([l, a], i) => button(220, 332 + i * 52, 200, 44, l, i === (ui?.sel || 0), a));
+  text('이동: 방향키 · 화면 누르기    가까이 가면 조사    가방: I    수첩: X', 320, 456, 16, '#8d86a6', 'center');
+}
+function render() {
+  hits = [];
+  ctx.setTransform(2, 0, 0, 2, 0, 0); Art.use(ctx);
+  ctx.clearRect(0, 0, W, H);
+  if (mode === 'title') return drawTitle();
+  if (mode === 'intro') { Art.flat(0, 0, W, H, '#07060c'); return drawUI(); }
+  if (mode === 'end') {
+    Art.flat(0, 0, W, H, '#07060c');
+    if (ending.art) { ctx.drawImage(painted(...ending.art), 0, 0, W, H); Art.flat(0, 0, W, H, 'rgba(5,4,10,.7)'); }
+    Art.flat(220, 100, 200, 1.5, 'rgba(232,196,104,.6)');
+    text(ending.title, 320, 84, 32, '#e8c468', 'center');
+    let y = 140;
+    wrap(ending.text, 520, 22).forEach(l => { text(l, 320, y, 22, '#efe8da', 'center'); y += 34; });
+    y += 22;
+    for (const s of ending.after) for (const l of wrap(s, 540, 18)) { text(l, 320, y, 18, '#a59cc0', 'center'); y += 28; }
+    text('만든 이 · 서혜련', 320, 376, 17, '#e8c468', 'center');
+    button(220, 400, 200, 46, '타이틀로', true, () => { restore(null); mode = 'title'; });
+    return;
+  }
+  if (mode === 'caught') {
+    Art.flat(0, 0, W, H, '#08040a');
+    ctx.save(); ctx.translate(320 + (Math.random() - .5) * shakeAmp, 620); const s = 5 + (1.6 - scare) * .6; ctx.scale(s, s); Art.person(0, 0, 0, 0, { kind: 'girl', t: now }); ctx.restore();
+    if (scare <= 0) { Art.flat(0, 280, W, 200, 'rgba(5,2,6,.93)'); text('“왜 대답 안 했어.”', 320, 322, 28, '#efe8da', 'center'); wrap(LESSON[cause], 540, 18).forEach((l, i) => text(l, 320, 356 + i * 26, 18, '#ffe9a8', 'center')); button(170, 412, 300, 46, '쫓기기 전으로 돌아간다', true, resumeChaseCheckpoint); }
+    return;
+  }
+  ctx.save();
+  if (shakeAmp > .3) ctx.translate((Math.random() - .5) * shakeAmp, (Math.random() - .5) * shakeAmp);
+  if (hiding) drawHiding(); else drawWorld();
+  ctx.restore(); Art.use(ctx);
+  if (fade > 0) Art.flat(0, 0, W, H, `rgba(2,1,5,${fade})`);
+  if (!hiding) {
+    text(room().name, 16, 26, 18, '#a59cc0');
+    if (!ui) { text(chase ? ['', '복도로 나가자', '접수실까지 달려!', S.f.officeKey ? '관리실로!' : '열쇠걸이를 확인해!', '사물함에 숨자', '관리실 사물함으로!'][chase.stage] : goal(S), 16, 48, 14, chase ? '#ff9a9a' : '#8d86a6');
+      button(462, 8, 82, 40, '가방' + (owned().length ? ' ' + owned().length : ''), false, openBag, 18);
+      button(552, 8, 80, 40, '수첩', false, openMenu, 19); }
+  }
+  drawUI();
+  if (toast) {
+    if (toast.item) { const top = ui && ui.type === 'say' && P.y > room().h / 2 ? 370 : 58; panel(170, top, 300, 64); icon(toast.item, 214, top + 32); text('획득 · ' + ITEMS[toast.item].name, 250, top + 30, 18, '#ffe9a8'); text('가방(I)에서 볼 수 있다', 250, top + 50, 14, '#a59cc0'); }
+    else { panel(160, 58, 320, 40); text(toast.s, 320, 84, 17, '#ffe9a8', 'center'); }
+  }
+}
+
+/* ---------- 입력 ---------- */
+function openBag() { if (mode !== 'play' || ui || busy || chase || hiding) return; Sound.move(); toast = null; open({ type: 'bag', sel: Math.max(0, owned().length - 1) }); }
+function openMenu() { if (mode !== 'play' || ui || busy) return; open({ type: 'menu', sel: 5, level: 0, hint: '' }); }
+function confirm() {
+  const u = ui; if (!u) return;
+  if (u.type === 'say') { if (u.shown < u.text.length) u.shown = u.text.length; else if (now - u.born > 120) close(); }
+  else if (u.type === 'closeup') { if (now - u.born > 350) close(); }
+  else if (u.type === 'card') { if (now - u.born > 600) close(); }
+  else if (u.type === 'choice') close(u.sel);
+  else if (u.type === 'knock') knockAct('hit');
+}
+function knockAct(what) {
+  const u = ui; if (!u || u.type !== 'knock') return;
+  if (what === 'hit') {
+    if (u.groups.reduce((a, b) => a + b, 0) >= 9) return Sound.cancel();
+    Sound.knock(); shakeAmp = 5; ripple = 1;
+    if (u.brk || !u.groups.length) u.groups.push(1); else u.groups[u.groups.length - 1]++;
+    u.brk = false;
+  } else if (what === 'rest') { if (u.groups.length) { u.brk = true; Sound.move(); } }
+  else if (what === 'clear') { u.groups = []; u.brk = false; Sound.cancel(); }
+  else if (what === 'send') { if (u.groups.length) close(u.groups.join() === u.answer.join()); }
+  else { Sound.cancel(); close(null); }
+}
+function press(k) {
+  const u = ui; if (!u || u.type !== 'keypad') return;
+  if (k === '닫기') { Sound.cancel(); return close(null); }
+  if (k === '지움') { u.value = u.value.slice(0, -1); return; }
+  if (u.value.length < 4) { u.value += k; Sound.tone(500 + +k * 40, .08, 'square', .03); }
+  if (u.value.length === 4) api.wait(250).then(() => { if (ui === u) close(u.value); });
+}
+function keyDown(e) {
+  const k = e.key, dirKey = { ArrowDown: 0, ArrowLeft: 1, ArrowRight: 2, ArrowUp: 3 }[k];
+  const ok = k === 'z' || k === 'Z' || k === 'Enter' || k === ' ', back = k === 'x' || k === 'X' || k === 'Escape';
+  const bagKey = k === 'i' || k === 'I';
+  if (ok) holding = true;
+  if (dirKey === undefined && !ok && !back && !bagKey && !(ui && (ui.type === 'keypad' || ui.type === 'knock'))) return;
+  e.preventDefault(); Sound.start();
+  if (mode === 'title') { const n = saved() ? 2 : 1; ui ||= { type: 'title', sel: 0, res() {} }; if (dirKey !== undefined) ui.sel = (ui.sel + 1) % n; else if (ok) { const s = ui.sel; ui = null; s ? restore(saved()) : newGame(); } return; }
+  if (mode === 'end') { if (ok && !e.repeat) { restore(null); mode = 'title'; } return; }
+  if (mode === 'caught') { if (ok && !e.repeat && scare <= 0) resumeChaseCheckpoint(); return; }
+  const u = ui;
+  if (!u) {
+    if (back && !e.repeat) return openMenu();
+    if (bagKey && !e.repeat) return openBag();
+    if (dirKey !== undefined) { held = held.filter(d => d !== dirKey); held.push(dirKey); }
+    else if (ok && !e.repeat && !busy && !hiding && P.k >= 1) { const o = facing(); if (interactable(o)) interact(o); }
+    return;
+  }
+  if (e.repeat && !(dirKey !== undefined && u.type !== 'say')) return;
+  if (dirKey !== undefined && ['choice', 'keypad', 'menu', 'bag'].includes(u.type)) Sound.move();
+  if (u.type === 'cinema') { if (ok && !e.repeat) nextSlide(u); return; }
+  if (u.type === 'board' || u.type === 'order') {
+    const n = u.type === 'board' ? 16 : 9;
+    if (back) { Sound.cancel(); close(null); } else if (dirKey !== undefined) { u.sel = (u.sel + [1, -1, 1, -1][dirKey] * (u.type === 'board' && (dirKey === 1 || dirKey === 2) ? 7 : 1) + n) % n; Sound.move(); }
+    else if (ok && u.acts) u.acts[u.sel]();
+    return;
+  }
+  if (u.type === 'bag') { if (back || bagKey) { Sound.cancel(); close(); } else if (dirKey === 1 || dirKey === 2) u.sel = Math.max(0, Math.min(owned().length - 1, u.sel + (dirKey === 1 ? -1 : 1))); return; }
+  if (u.type === 'knock') { if (k === 'Enter') knockAct('send'); else if (k === 'Escape') knockAct('quit'); else if (k === 'x' || k === 'X') knockAct('rest'); else if (k === 'Backspace') knockAct('clear'); else if (ok) knockAct('hit'); return; }
+  if (u.type === 'choice') { if (dirKey !== undefined) u.sel = (u.sel + (dirKey === 0 || dirKey === 2 ? 1 : -1) + u.items.length) % u.items.length; else if (ok) confirm(); }
+  else if (u.type === 'keypad') {
+    if (/^[0-9]$/.test(k)) press(k); else if (k === 'Backspace') press('지움'); else if (back) close(null);
+    else if (dirKey !== undefined) u.sel = (u.sel + [3, -1, 1, -3][dirKey] + 12) % 12;
+    else if (ok) press(['1', '2', '3', '4', '5', '6', '7', '8', '9', '지움', '0', '닫기'][u.sel]);
+  } else if (u.type === 'menu') { if (back) close(); else if (dirKey !== undefined) u.sel = (u.sel + [3, -1, 1, -3][dirKey] + 6) % 6; else if (ok && u.acts) u.acts[u.sel](); }
+  else if (ok || (back && u.type === 'closeup')) confirm();
+}
+function pointer(e) {
+  e.preventDefault(); Sound.start();
+  const r = cv.getBoundingClientRect(), x = (e.clientX - r.left) / r.width * W, y = (e.clientY - r.top) / r.height * H;
+  const h = [...hits].reverse().find(h => x >= h.x && x <= h.x + h.w && y >= h.y && y <= h.y + h.h);
+  if (h) { if (mode === 'title') ui = null; return h.act(); }
+  holding = true;
+  if (mode !== 'play' || ui || busy || hiding) return;
+  const [ox, oy] = origin(), rm = room(), tx = Math.floor((x - ox) / T), ty = Math.floor((y - oy) / T);
+  const list = objects();
+  /* 키 큰 가구와 인물은 발자국 위쪽도 눌리게 */
+  let o = objAt(tx, ty) || list.find(o => !o.wall && o.kind !== 'gap' && tx >= o.x && tx < o.x + o.w && ty === o.y - 1);
+  if (y < oy) o = list.find(o => o.wall && tx >= o.x && tx < o.x + o.w) || o;
+  if (ty >= rm.h) o = list.find(o => o.kind === 'gap' && o.x === tx) || o;
+  if (o && interactable(o)) {
+    const near = (cx, cy) => DIRS.some(([a, b]) => cx + a >= o.x && cx + a < o.x + o.w && cy + b >= o.y && cy + b < o.y + o.d);
+    const p = findPath(S.x, S.y, near);
+    if (p) { path = p; want = o; }
+    return;
+  }
+  const p = findPath(S.x, S.y, (cx, cy) => cx === Math.max(0, Math.min(rm.w - 1, tx)) && cy === Math.max(0, Math.min(rm.h - 1, ty)));
+  if (p) { path = p; want = null; }
+}
+addEventListener('keydown', keyDown);
+addEventListener('keyup', e => { if (['z', 'Z', 'Enter', ' '].includes(e.key)) holding = false; const d = { ArrowDown: 0, ArrowLeft: 1, ArrowRight: 2, ArrowUp: 3 }[e.key]; if (d !== undefined) held = held.filter(v => v !== d); });
+addEventListener('blur', () => { held = []; holding = false; });
+addEventListener('pointerup', () => holding = false);
+addEventListener('pointercancel', () => holding = false);
+cv.addEventListener('pointerdown', pointer);
+
+/* ---------- 루프 ---------- */
+let last = 0;
+function frame(t) { const dt = Math.min(.05, (t - last) / 1000 || 0); last = t; update(dt); render(); requestAnimationFrame(frame); }
+buildBackground();
+requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>
