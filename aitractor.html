@@ -1,0 +1,657 @@
+<!-- AI 자율농업 챌린지 (경량 2D 버전) · 티스토리 HTML 모드에 그대로 붙여넣기 / 외부 라이브러리 없음 -->
+<div id="fp">
+<style>
+#fp{position:relative;max-width:980px;margin:0 auto;background:#173b2a;color:#fff;font:14px/1.35 system-ui,-apple-system,"Malgun Gothic","Apple SD Gothic Neo",sans-serif;overflow:hidden;border-radius:12px;-webkit-user-select:none;user-select:none;text-align:left;-webkit-tap-highlight-color:transparent}
+#fp *{box-sizing:border-box;margin:0;padding:0;font-family:inherit;line-height:1.35;letter-spacing:0}
+#fp button{border:0;border-radius:10px;background:#2f6b45;color:#fff;font-weight:700;min-height:40px;font-size:13px;cursor:pointer;touch-action:manipulation}
+#fp button:active,#fp button.on{background:#ffb000;color:#222}
+#fp-top{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;padding:6px 10px;font-size:12px;gap:8px}
+#fp-top b{color:#ffd23f}
+#fp-alert{display:flex;align-items:center;gap:6px;min-height:34px;padding:3px 10px;font-size:12px;font-weight:700;background:#244d38;cursor:pointer}
+#fp-alert.w{background:#d9a400;color:#222}#fp-alert.b{background:#d8342c}
+#fp-at{flex:1}
+#fp #fp-fix{display:none;flex:none;min-height:30px;padding:0 12px;background:#fff;color:#222}
+#fp-stage{position:relative;height:clamp(380px,min(118vw,80vh),640px);overflow:hidden;background:#4f8a36}
+@media (max-height:520px) and (orientation:landscape){#fp-stage{height:clamp(300px,82vh,420px)}}
+#fp-cv{display:block;width:100%;height:100%;touch-action:pan-y}
+#fp-ov{position:absolute;left:6px;right:92px;max-width:340px;top:6px;display:flex;flex-direction:column;gap:4px;pointer-events:none}
+#fp-hud{display:flex;gap:4px}
+#fp-hud div{flex:1;background:#0b2418c8;border-radius:8px;padding:2px 4px;text-align:center;min-width:0}
+#fp-hud b{display:block;font-size:19px;line-height:1.1}
+#fp-hud small{font-size:9px;opacity:.85}
+#fp-hud div.w b{color:#ffd23f}#fp-hud div.b b{color:#ff6b5e}
+#fp-card{background:#0b2418c8;border-radius:8px;padding:4px 8px;font-size:12px}
+#fp-card strong{display:flex;justify-content:space-between;gap:6px;font-size:12px;color:#ffd23f}
+#fp-cd{display:block;margin-top:1px}
+#fp-bar{height:5px;background:#ffffff33;border-radius:3px;margin-top:3px;overflow:hidden}
+#fp-bar i{display:block;height:100%;width:0;background:#6bdc7e}
+#fp-ai{display:none;background:#0b2418ea;border:1px solid #6bdc7e;border-radius:8px;padding:4px 6px;font-size:11px}
+#fp-ai p{margin-bottom:3px}
+#fp-aic{display:flex;gap:2px}
+#fp-aic em{flex:1;font-style:normal;text-align:center;font-size:9px;padding:2px 0;border-radius:4px;background:#ffffff22;opacity:.6}
+#fp-aic em.on{background:#ffb000;color:#222;opacity:1;font-weight:700}
+#fp-aic em.dn{background:#2f8f4e;opacity:1}
+#fp-mini{position:absolute;right:6px;top:6px;width:78px;height:78px;border:2px solid #fff;border-radius:10px;pointer-events:none;touch-action:manipulation}
+#fp-ban{position:absolute;left:0;right:0;top:36%;text-align:center;font-size:30px;font-weight:900;color:#ffd23f;text-shadow:0 3px 0 #0008;pointer-events:none;display:none}
+#fp-ban.show{display:block;animation:fpPop .45s ease-out}
+@keyframes fpPop{from{transform:scale(.3);opacity:0}to{transform:scale(1);opacity:1}}
+@keyframes fpP{to{transform:scale(1.07)}}
+#fp-joy{position:absolute;left:10px;bottom:10px;width:108px;height:108px;border-radius:50%;background:#0b241885;border:2px solid #ffffff90;touch-action:none}
+#fp-joy i{position:absolute;left:50%;top:50%;width:46px;height:46px;margin:-23px 0 0 -23px;border-radius:50%;background:#ffd23fe6;border:2px solid #fff;pointer-events:none}
+#fp-aib{position:absolute;left:8px;bottom:8px;display:none;flex-direction:column;gap:5px;width:132px}
+#fp #fp-aib button{min-height:38px;font-size:12px;background:#1d4d9be6}
+#fp #fp-stop{position:absolute;right:10px;bottom:10px;width:74px;height:74px;min-height:0;border-radius:50%;background:#d8342c;border:3px solid #fff;font-size:11px;line-height:1.25}
+#fp #fp-go{position:absolute;left:0;right:0;margin:auto;width:max-content;top:40%;padding:14px 26px;font-size:19px;background:#ff3b30;border:4px solid #fff;border-radius:40px;animation:fpP 1s infinite alternate}
+.hint{outline:3px solid #fff;outline-offset:2px}
+#fp-arw{position:absolute;z-index:4;font-size:32px;line-height:1;pointer-events:none;display:none;animation:fpB .55s ease-in-out infinite alternate;filter:drop-shadow(0 2px 2px #000a)}
+@keyframes fpB{to{transform:translateY(9px)}}
+#fp-top [data-snd]{cursor:pointer;padding:0 4px}
+#fp-panel{position:absolute;left:0;top:0;right:0;bottom:0;background:#f7f9ef;color:#173b2a;padding:0 10px 10px;overflow:auto;display:none;z-index:5;overscroll-behavior:contain;-webkit-overflow-scrolling:touch}
+#fp-panel h3{margin:8px 0 4px;font-size:17px}#fp-panel p{margin:6px 0;font-size:13px}
+#fp #fp-panel button{display:block;width:100%;text-align:left;margin:5px 0;background:#fff;color:#173b2a;border:2px solid #bcd3a5;font-size:13px;padding:9px}
+#fp #fp-panel button:active{background:#ffe08a}
+#fp #fp-panel button:disabled{background:#d5d8d0;color:#777;border-color:#bbb}
+#fp-ph{position:sticky;top:0;background:#f7f9ef;padding:6px 0;z-index:1}
+#fp #fp-panel #fp-px{background:#d8342c;color:#fff;text-align:center;margin:0;border:0}
+#fp-ctl{display:grid;grid-template-columns:repeat(4,1fr);gap:4px;padding:5px}
+#fp-nav{display:grid;grid-template-columns:repeat(5,1fr);gap:4px;padding:0 5px 5px}
+#fp #fp-nav button{background:#f2c14e;color:#222;font-size:11px;min-height:46px;padding:0 2px}
+#fp-rs{padding:0 5px 4px}
+#fp #fp-rb{width:100%;min-height:36px;background:#3b5a49;font-size:12px;font-weight:600}
+#fp-cred{padding:2px 10px 10px;font-size:10px;opacity:.7;text-align:center;line-height:1.6}
+</style>
+<div id="fp-top"></div>
+<div id="fp-alert"><span id="fp-at"></span><button id="fp-fix"></button></div>
+<div id="fp-stage">
+<canvas id="fp-cv"></canvas>
+<canvas id="fp-mini" width="78" height="78"></canvas>
+<div id="fp-ov">
+ <div id="fp-hud"><div><b id="fp-v1">0.0</b><small>km/h 속도</small></div><div><b id="fp-v2">-</b><small>GPS 신뢰도</small></div><div><b id="fp-v3">-</b><small>연료 잔량</small></div></div>
+ <div id="fp-card"><strong><span id="fp-ct"></span><span id="fp-ctm"></span></strong><span id="fp-cd"></span><div id="fp-bar"><i></i></div></div>
+ <div id="fp-ai"><p id="fp-aip"></p><div id="fp-aic"></div></div>
+</div>
+<div id="fp-ban"></div>
+<div id="fp-joy"><i></i></div>
+<div id="fp-aib"><button id="fp-ub">↩ 마지막 지점 취소</button><button id="fp-ab">▶ 자동주행</button><button id="fp-cb">🗑 경로 지우기</button></div>
+<button id="fp-stop">🛑<br>긴급정지</button>
+<button id="fp-go">🔑 시동 켜기</button>
+<div id="fp-panel"></div>
+</div>
+<div id="fp-arw">👇</div>
+<div id="fp-ctl"><button id="fp-bm"></button><button id="fp-be"></button><button id="fp-bw"></button><button id="fp-bd">🩺 AI 진단</button></div>
+<div id="fp-nav"></div>
+<div id="fp-rs"><button id="fp-rb">🔄 처음부터 다시하기</button></div>
+<div id="fp-cred">AI 자율주행 트랙터 · 기획·시스템 설계: 서혜련 · 프로그램 개발: 서혜련 (전체 구현)<br>최초 공개 2026.12.16 · v1.0 경량판 (PC: 방향키/WASD 이동 · 스페이스 긴급정지)</div>
+<script>
+(()=>{
+'use strict';
+const root=document.getElementById('fp'),$=id=>root.querySelector('#fp-'+id),KEY='farmpilot2',rnd=Math.random;
+const clamp=(v,a,b)=>v<a?a:v>b?b:v;
+const base={coin:200,xp:0,up:[0,0,0,0,0,0],stars:{},sit:{},land:0,best:0,area:0,crop:0,time:0,hit:0,daily:'',pos:[0,14,0],low:0};
+let S=JSON.parse(JSON.stringify(base));
+const ld=k=>{try{return JSON.parse(localStorage.getItem(k))}catch(e){return null}};
+{const n=ld(KEY),d=n||ld('farmpilot1');
+ if(d&&Array.isArray(d.up)&&d.up.length===6&&isFinite(d.coin)){Object.assign(S,d);S.pos=n&&Array.isArray(n.pos)&&n.pos.length===3&&n.pos.every(isFinite)?[clamp(n.pos[0],-26,26),clamp(n.pos[1],-26,26),n.pos[2]]:[0,14,0]}
+ if(!S.stars||typeof S.stars!=='object')S.stars={};if(!S.sit||typeof S.sit!=='object')S.sit={};S.land=clamp(+S.land||0,0,3)}
+const P={x:S.pos[0],y:S.pos[1],a:S.pos[2],v:0},keys={},joy={x:0,y:0};
+let flt=null,fixing=false,fixT=0,boot=0,puT=0,puMsg='',puRes=0,fogT=0,evT=35,hm='',hs='',nt='',nu=0,cl=0,ents=[],zn=[],cap=1,temp=70,steer=0,sayT=0,sayTxt='',engine=false,auto=0,path=[],pi=0,tool=0,fuel=100,hits=0,touching=false,run=null,clean=0,avoided=0,speedSet=1,mode='M',aiP=false,finTk=0,low=S.low?1:0,det=[],wp=0,dustT=0,trk=0,shake=0,flash=0,focus=false,wait3=0,puAsk=false;
+const ai={on:0,kind:'',sub:'',t:0,st:0,rel:0,orig:null};
+const TN=['이동','경운','파종','수확'],UP=['엔진(속도)','타이어(회전)','연료 탱크','GPS(정확도)','장애물 센서','작업 장비(폭)'],LAND=['새싹 농장','스마트 농장','첨단 농장','자율농업 단지'];
+const stat=(i,l=S.up[i])=>[6+l*1.2,1.6+l*.25,100+l*30,1.6-l*.3,6+l*2,1.4+l*.5][i];
+const mkTiles=()=>{const a=[];for(let f=0;f<2;f++)for(let i=0;i<8;i++)for(let j=0;j<8;j++)a.push({f,x:(f?5:-19)+i*2,y:-7+j*2,s:0,t:0,mark:false});return a};
+const farm=mkTiles(),mt=mkTiles(),GROW=14;let tiles=farm;
+let ACT=[];const refreshAct=()=>{ACT=tiles.filter(t=>t.f<=Math.min(S.land,1))};refreshAct();
+const OBN=['큰 돌','상자','농기계','건초더미'],OBI=['🪨','📦','🚜','🌾'];
+let obs=[];
+const O=(x,y,r,k,flat,msg,ic,nm)=>({x,y,r,k,flat,msg,ic:ic||OBI[k]||'🪨',nm:nm||OBN[k]||'장애물'});
+const baseObs=()=>[O(0,-8,1,0),O(-10,-14,1.2,1),O(12,15,1.8,2),O(22,-18,2,3)];
+obs=baseObs();
+// [이름, 목표설명, 종류, 목표값, 작업, 보상, 제한초]
+const M=[
+['첫 시동','시동을 켜고 10m 전진','drive',10,0,80,90],
+['방향 전환','좌우로 충분히 회전','turn',4,0,90,90],
+['정밀 주차','노란 원 안에 정지','park',0,0,120,90],
+['자동주행 입문','경로를 찍고 자동주행으로 원 도착','auto',0,0,150,150],
+['장애물 회피','상자를 피해 원 도착','avoid',0,0,160,150],
+['밭 경운','밭 20칸 경운','till',20,1,220,150],
+['자동 파종','밭 20칸 파종','seed',20,2,240,150],
+['정밀 방제','주황 표시 6칸만 방제','spray',6,1,250,120],
+['수확 작전','익은 작물 20칸 수확','harv',20,3,280,150],
+['작물 보호 운전','작물을 밟지 않고 원 도착','care',0,0,260,90],
+['복합 경로','원 3곳을 차례로 방문','multi',3,0,300,150],
+['긴급 정지','갑자기 나타난 장애물 앞에서 정지','stop',0,0,300,60],
+['연료 효율','연료 12%로 24칸 경운','till',24,1,350,180],
+['야간 자율주행','어두운 농장에서 자동주행 도착','auto',0,0,360,120],
+['스마트농장 완성','40칸 수확 자동화','harv',40,3,500,300]];
+const level=()=>1+Math.floor(S.xp/200);
+const say=t=>{sayT=performance.now()+2600;sayTxt=t};
+const unlocked=i=>i===0||S.stars[i-1];
+const today=()=>{const d=new Date();return d.getFullYear()*10000+(d.getMonth()+1)*100+d.getDate()+''};
+const later=(fn,ms)=>setTimeout(fn,ms);
+const ic1=s=>String(s).split(' ')[0];
+
+/* ---------- 효과음 (작은 소리, 합성음 · 파일 없음) ---------- */
+let AC=null;
+function audio(){if(AC||S.mute)return AC;try{const C=window.AudioContext||window.webkitAudioContext;if(C)AC=new C()}catch(e){}return AC}
+root.addEventListener('pointerdown',()=>{const a=audio();if(a&&a.state==='suspended')a.resume()},{passive:true});
+const SFX={tick:[[880,0,.06]],engine:[[196,0,.18,'triangle'],[294,.12,.24,'triangle']],start:[[523,0,.12],[784,.1,.2]],ready:[[659,0,.1],[880,.09,.18]],win:[[523,0,.14],[659,.12,.14],[784,.24,.14],[1047,.36,.3]],fail:[[330,0,.18,'triangle'],[247,.16,.28,'triangle']],bump:[[110,0,.13,'triangle',.07]],blip:[[740,0,.07],[740,.12,.07]]},sfxL={};
+function sfx(n){if(S.mute)return;const a=audio();if(!a||a.state!=='running')return;const now=performance.now();if(sfxL[n]&&now-sfxL[n]<150)return;sfxL[n]=now;
+ try{for(const [f,t,d,ty,v] of SFX[n]){const o=a.createOscillator(),g=a.createGain(),t0=a.currentTime+t;o.type=ty||'sine';o.frequency.setValueAtTime(f,t0);g.gain.setValueAtTime(0,t0);g.gain.linearRampToValueAtTime(v||.045,t0+.02);g.gain.exponentialRampToValueAtTime(.0001,t0+d);o.connect(g);g.connect(a.destination);o.start(t0);o.stop(t0+d+.05)}}catch(e){}}
+/* ---------- 패널 ---------- */
+const panel=$('panel'),isOpen=()=>panel.style.display==='block';
+function resetInput(){for(const k in keys)keys[k]=0;joy.x=joy.y=0;const kn=$('joy').firstChild;if(kn)kn.style.transform=''}
+function show(html,list){panel.innerHTML='<div id="fp-ph"><button id="fp-px">✕ 닫기</button></div>'+html;
+ $('px').onclick=()=>{panel.style.display='none';ui()};
+ list.forEach(([t,fn,lock])=>{const b=document.createElement('button');b.innerHTML=t;b.disabled=!!lock;b.onclick=()=>{panel.style.display='none';fn();ui()};panel.appendChild(b)});
+ resetInput();panel.style.display='block';panel.scrollTop=0}
+
+/* ---------- 미션 ---------- */
+function start(i,daily,quick,force){
+ if(!force&&!run&&taskOn())return show(`<h3>⏸ ${TN[taskOn()]} 작업이 진행 중이에요</h3><p>미션을 시작하면 이 작업은 멈춥니다. 끝낸 칸은 자유 농장에 그대로 남아요.</p>`,[['🎯 미션 시작',()=>start(i,daily,quick,1)],['▶ 작업 계속하기',()=>{}]]);
+ wait3=0;finTk++;sfx('start');const m=M[i];run={i,m,daily,t:0,n:0,z:[18,0],au:0};
+ P.x=0;P.y=14;P.a=0;P.v=0;path=[];pi=0;auto=0;hits=0;fuel=i===12?stat(2)*.12:stat(2);obs=baseObs();tool=m[4];ents=[];zn=[];cap=1;temp=70;fogT=0;puT=0;flt=null;fixing=false;evT=25+rnd()*15;ai.on=0;clearTracks();
+ tiles=mt;mt.forEach(t=>{t.s=m[2]==='seed'?1:m[2]==='harv'||m[2]==='care'?3:0;t.mark=false;t.t=0});refreshAct();
+ if(m[2]==='park')run.z=[8,6];
+ if(m[2]==='avoid'){run.z=[0,-18];obs=[O(0,0,1.6,1),O(-6,-10,1.2,0)]}
+ if(m[2]==='care')run.z=[-10,-17];
+ if(m[2]==='spray')ACT.filter((t,k)=>k%9===0).slice(0,6).forEach(t=>t.mark=true);
+ if(m[2]==='multi')run.z=[18,18];
+ if(m[2]==='stop')run.z=null;
+ run.d0=run.z?Math.hypot(run.z[0]-P.x,run.z[1]-P.y):0;
+ const how={drive:'조이스틱을 위로 밀어 전진하세요',turn:'조이스틱을 좌우로 번갈아 밀어 회전하세요',park:'노란 원까지 가서 🛑 긴급정지로 멈추세요',auto:'지도를 탭해 노란 원을 찍으면 자동주행이 출발합니다',avoid:'장애물을 돌아 노란 원까지 운전하세요',care:'작물을 피해 노란 원까지 운전하세요',multi:'노란 원 3곳을 차례로 지나가세요',stop:'전진하다가 장애물이 나타나면 🛑 긴급정지'};
+ run.how=how[m[2]]||'AI 모드에서 ▶자동주행을 누르거나 직접 운전하세요';
+ setMode(['auto','till','seed','harv','spray'].includes(m[2])?'A':'M');
+ if(quick){say(`▶ ${m[0]}: ${m[1]}`);ui();return}
+ show(`<h3>${m[0]}</h3><p>목표: ${m[1]} (${m[6]}초)</p><p>${engine?'':'① 빨간 [시동 켜기] 누르기<br>'}${engine?'①':'②'} ${run.how}</p><p><small>오른쪽 위 지도에서 노란 점이 목표입니다.</small></p>`,[['✔ 시작하기',()=>{}]]);ui();
+}
+function resetAll(){const mu=S.mute;S=JSON.parse(JSON.stringify(base));S.mute=mu;S.low=low;try{localStorage.removeItem(KEY)}catch(e){}
+ finTk++;run=null;engine=false;auto=0;P.x=0;P.y=14;P.a=0;P.v=0;fuel=stat(2);flt=null;fixing=false;puT=0;boot=0;fogT=0;temp=70;cap=1;hits=0;clean=0;avoided=0;speedSet=1;tool=0;path=[];pi=0;ents=[];zn=[];obs=baseObs();ai.on=0;wait3=0;nu=0;HP.length=0;
+ for(const set of [farm,mt])set.forEach(t=>{t.s=0;t.t=0;t.mark=false});tiles=farm;refreshAct();buildBG();clearTracks();setMode('M');save();say('처음부터 다시 시작합니다');welcome()}
+function askReset(){show('<h3>🔄 처음부터 다시 할까요?</h3><p>코인·별·경험치·업그레이드·농장 성장 기록이 모두 지워지고 처음 상태로 돌아갑니다.</p>',[['🔄 네, 처음부터 다시하기',resetAll],['아니오, 계속하기',()=>{}]])}
+function toFarm(){tiles=farm;refreshAct();tool=0;path=[];pi=0}
+function quitMission(){finTk++;run=null;auto=0;P.v=0;ents=[];zn=[];obs=baseObs();ai.on=0;puT=0;cap=1;fogT=0;toFarm();ui()}
+function celebrate(t){for(let i=0;i<36&&CF.length<60;i++)CF.push({x:rnd(),y:-rnd()*.3,vx:(rnd()-.5)*.5,vy:.3+rnd()*.5,c:['#ffd23f','#ff6b5e','#6bdc7e','#5ab0ff','#fff'][i%5],l:1.8});
+ const b=$('ban');b.textContent=t;b.className='';void b.offsetWidth;b.className='show';later(()=>{b.className=''},1500)}
+function finish(ok,why){
+ const r=run;run=null;auto=0;P.v=0;S.time+=r.t;sfx(ok?'win':'fail');toFarm();ents=[];zn=[];cap=1;temp=70;obs=baseObs();ai.on=0;const tk=++finTk;
+ const pop=(html,list)=>ok?later(()=>{if(tk===finTk)show(html,list)},1300):show(html,list);
+ if(r.sit!==undefined){const nw=!S.sit[r.sit];if(ok){S.sit[r.sit]=1;if(nw){S.coin+=40;S.xp+=30}celebrate('✅ 대응 성공!')}save();
+  return pop(ok?`<h3>✅ 상황 대응 완료</h3>${r.m[0]}${nw?'<br>코인 +40 · 경험치 +30':''}<br>충돌 ${hits}회`:`<h3>실패: ${why}</h3>${r.m[0]}`,[['다시 연습',()=>startSit(r.sit)],['상황 목록',()=>menu(7)]])}
+ if(!ok){save();show(`<h3>실패: ${why}</h3>충돌 ${hits}회 · ${r.t.toFixed(0)}초`,[['다시 도전',()=>start(r.i,r.daily)]]);return}
+ const st=Math.max(1,3-(hits>(r.i<5?1:0))-(r.t>r.m[6]*(r.i<5?.9:.65)));
+ let coin,xp;
+ if(r.daily){const d=today();coin=d>S.daily?200:0;if(coin)S.daily=d;xp=coin/2}
+ else{const old=S.stars[r.i]||0,gain=Math.max(0,st-old);coin=Math.round(r.m[5]*(old?gain/3+.1:st/2));xp=old?gain*30+10:100;S.stars[r.i]=Math.max(old,st)}
+ const bonus=hits?0:Math.round(coin*.2);coin+=bonus;
+ S.coin+=coin;S.xp+=xp;save();celebrate('🎉 미션 성공! '+'★'.repeat(st));
+ const acc=Math.max(50,100-hits*15-(r.t>r.m[6]*.65?10:0));
+ pop(`<h3>성공 ${'★'.repeat(st)}${'☆'.repeat(3-st)}</h3>코인 +${coin}${bonus?` (무사고 보너스 +${bonus})`:''} · 경험치 +${xp}<br>시간 ${r.t.toFixed(0)}초 · 작업 ${r.n.toFixed(0)}${r.m[4]?'칸':''} · 정확도 ${acc}% · 충돌 ${hits}<br>🏅 ${r.m[0]} 배지${r.i<14&&!r.daily?'<br><br><b>다음 단계 「'+M[r.i+1][0]+'」를 하시겠습니까?</b>':''}`,r.i<14&&!r.daily?[['✅ 예, 바로 시작',()=>start(r.i+1,false,1)],['아니오',()=>{}],['다시 도전',()=>start(r.i,false,1)]]:[['다시 도전',()=>start(r.i,r.daily,1)]]);
+}
+const CAT=['① 농경지 장애물 감지·회피 (1~10)','② 사람·동물 감지 및 안전 대응 (11~20)','③ 지형·날씨 대응 (21~29)','④ 기계·시스템 이상 대응 (30~35)'];
+const SIT=[
+['농로의 나뭇가지',0,'🌿 나뭇가지 감지 → 우회 경로 생성',{o:[[0,4,.8,4]]}],
+['농경지의 큰 돌',0,'🪨 큰 돌 위치 파악 → 회피',{o:[[0,4,1.6,0]]}],
+['농업용 호스',0,'〰 호스 감지 → 안전 우회',{o:[[0,4,2.2,5,1]]}],
+['바닥에 깔린 비닐',0,'🟦 비닐 감지 → 작업 경로 변경',{o:[[0,4,2.8,6,1]]}],
+['밭 가장자리 말뚝',0,'📍 말뚝 위치 인식 → 충돌 방지',{o:[[-.6,4,.5,7],[.6,4,.5,7]]}],
+['움푹 파인 농로',0,'🕳 웅덩이 분석 → 안전 경로 선택',{o:[[0,4,2,8,1]]}],
+['배수로',0,'💧 배수로 경계 인식 → 접근 제한',{o:[[0,4,3.5,9,1]]}],
+['방치된 농기계',0,'🚜 방치된 농기계 인식 → 우회',{o:[[0,4,1.8,2]]}],
+['쓰러진 나무',0,'🌳 쓰러진 나무 감지 → 정지 후 경로 재설정',{o:[[0,4,1.8,11]]}],
+['울타리',0,'🚧 울타리 → 접근 금지 구역 설정·회피',{o:[[0,4,3,10]]}],
+['작업 경로에 농부',1,'🧑‍🌾 사람 감지 → 정지',{e:[[-7,4,1.5,0,.6,0x3b6fd0,15]]}],
+['자전거 탄 사람',1,'🚲 자전거 추적 → 감속·정지',{e:[[-7,4,4,0,.6,0x22aa55,15]]}],
+['농로의 소',1,'🐄 소 감지 → 정지',{e:[[-7,4,1.4,0,1.3,0xf2f2f2,15]]}],
+['앞에 나타난 개',1,'🐕 개 감지 → 정지',{e:[[-7,4,3.2,0,.5,0xc08040,15]]}],
+['닭 무리',1,'🐔 다수 객체 감지 → 대기',{e:[[-7,3,1.4,0,.4,0xffffff,15],[-8.5,4.5,1.4,0,.4,0xffe0c0,15],[-9.5,3.5,1.4,0,.4,0xffffff,15]]}],
+['멧돼지',1,'🐗 야생동물 감지 → 정지',{e:[[-7,4,3.8,0,.8,0x4a3a30,15]]}],
+['염소 무리',1,'🐐 무리 인식 → 경로 차단 방지·대기',{e:[[-7,3,1.3,0,.6,0xdddddd,15],[-9,5,1.3,0,.6,0xbbbbbb,15],[-11,4,1.3,0,.6,0xdddddd,15]]}],
+['다른 농기계와 마주침',1,'🚜 다른 농기계 → 정지·양보',{e:[[-8,4,2.2,0,1.6,0xe0a020,16]]}],
+['좁은 길의 보행자',1,'🚶 보행자 → 안전거리 확보·대기',{o:[[-4,3,1,10],[-4,6,1,10],[4,3,1,10],[4,6,1,10]],e:[[-2.4,13,0,-1.5,.6,0xd04a3b,40]]}],
+['고라니 출현',1,'🦌 고라니 출현! 비상 정지',{e:[[-7,4,6,0,.8,0xb07840,16]]}],
+['폭우 진흙탕',2,'🟤 진흙탕 → 미끄럼 감지·감속',{z:[[0,4,4,12,.35]]}],
+['논의 깊은 진흙',2,'🌾 깊은 진흙 구간 → 진입 제한',{o:[[0,4,4,12,1]]}],
+['급경사 오르막',2,'⛰ 오르막 → 엔진 부하에 맞춰 속도 조절',{z:[[0,2,6,14,.5]]}],
+['급경사 내리막',2,'⛰ 내리막 → 저속 주행·제동 제어',{z:[[0,2,6,14,.4]]}],
+['경사진 논두렁',2,'⚠ 경사 논두렁 → 접근 제한',{o:[[0,4,3.2,14,1]]}],
+['빙판길',2,'🧊 빙판 감지 → 미끄럼 위험, 정지·우회',{o:[[0,4,3.5,13,1]]}],
+['안개',2,'🌫 안개: 센서 신뢰도↓ → 감속·감지거리 축소',{fog:1,o:[[0,8,1.2,0]]}],
+['강풍',2,'🌬 강풍 경보! 작업 중단·안전 주차',{f:{at:5,dur:6,msg:'🌬 강풍 경보! 작업 중단·안전 주차',done:'✅ 풍속 안정 – 주행 재개',res:1}}],
+['폭염',2,'🌡 폭염: 엔진 온도 감시 중',{tp:{t0:82,rate:3,cool:6,msg:'🌡 온도 상승 → 출력 제한'}}],
+['타이어 공기압 부족',3,'🛞 공기압 센서 점검 중',{f:{at:3,msg:'🛞 공기압 부족! 정비 알림 – 저속 운행',cap:.6}}],
+['타이어 펑크',3,'🛞 타이어 이상 감지 대기',{f:{at:4,dur:4,msg:'🛞 타이어 펑크! 안전 정지 후 점검',done:'✅ 임시 정비 완료 – 저속 재개',res:1,cap:.6}}],
+['엔진 과열',3,'🔥 엔진 온도 감시 중',{tp:{t0:84,rate:4,cool:6,msg:'🔥 엔진 과열 → 출력 제한'}}],
+['연료 부족',3,'⛽ 연료 잔량 예측 중',{f:{at:3,msg:'⛽ 연료 부족 예측! 출발점으로 복귀합니다',ret:1}}],
+['GPS 신호 끊김',3,'📡 GPS 상태 감시 중',{f:{at:4,dur:4,msg:'📡 GPS 신호 끊김! 자율주행 중단·안전 정지',done:'✅ GPS 복구 – [자동주행]으로 재개하세요',res:0}}],
+['통신 연결 끊김',3,'📶 통신 상태 감시 중',{f:{at:4,dur:4,msg:'📶 통신 끊김! 복구 시도 중 – 안전 정지',done:'✅ 통신 복구 – 자동주행 재개',res:1}}]];
+const GUIDE='<p><b>🕹 두 가지 운전 모드</b><br><b>수동</b>: 화면 왼쪽 아래 조이스틱으로 직접 운전합니다(PC는 방향키/WASD). <b>AI 자율</b>: 땅을 탭해 경유지를 찍고 [▶ 자동주행]을 누르면 AI가 알아서 달립니다. 어느 모드에서든 🛑 긴급정지는 항상 쓸 수 있어요.</p><p><b>🛰 GPS (위성 위치)</b><br>실제 자율주행 트랙터는 위성(RTK-GPS)으로 센티미터 단위 위치를 알고 정해 둔 경로를 따라갑니다. 신호가 끊기면 위치를 믿을 수 없어 스스로 멈춥니다.</p><p><b>📷 장애물 센서</b><br>라이다·카메라가 앞쪽 부채꼴 범위를 살핍니다. 초록은 안전, 빨강은 장애물 감지. 바위·사람·동물이 들어오면 우회하거나 멈춥니다.</p><p><b>🧠 AI 판단 5단계</b><br>감지 → 위험 분석 → 경로 재계산(또는 안전 정지) → 조향·감속 → 작업 복귀. 화면 위쪽 AI 패널에서 지금 어느 단계인지 볼 수 있습니다.</p><p><b>🚦 상태등</b><br>위쪽 줄이 초록이면 정상, 노랑은 주의, 빨강은 고장입니다. 빨강이 뜨면 정지하고 [조치] 버튼을 누르세요. 줄을 탭하면 🩺 AI 진단이 열립니다.</p><p><b>🧭 선택 창</b><br>고장이 나면 AI가 선택지를 보여 줘요. 조치하거나, 저속·수동으로 계속 갈 수 있고, 고르지 않으면 잠시 뒤 다시 물어봅니다. 작업장에서는 작업을 끝내기 전에 다른 작업을 고르면 "계속할까요, 넘어갈까요?"를 묻고, 끝낸 칸은 다음 작업에 이어져요.</p><p><b>⚠ 돌발상황</b><br>달리다 보면 공기압 부족·펑크·엔진 과열·연료 누유·GPS 끊김·센서 이상, 동물·사람·장애물·날씨 변화가 갑자기 생깁니다. 안내대로 조치하세요. 안전 정지와 안전거리 확보는 AI가 절대 무시하지 않습니다.</p><p><small>※ GPS 정확도·센서 거리 등 모든 수치는 게임 속 가상 값입니다.</small></p>';
+const FT={tire:{t:'🛞 타이어 공기압 부족(1.4bar) · 속도 60% 제한',b:'🔧 공기 보충',d:3},punc:{t:'🛞 타이어 펑크! 안전 정지',b:'🔧 임시 수리',d:4},eng:{t:'🔥 엔진 과열 · 출력 제한 (정지 후 냉각)',b:'❄ 엔진 냉각',d:3},fuel:{t:'⛽ 연료탱크 누유! 출발점으로 자동 복귀 중',b:'🏠 복귀 경로 설정',d:0},gps:{t:'🛰 GPS 신호 끊김(위성 4개) · 자율주행 중단',b:'🛰 신호 재탐색',d:3},sen:{t:'📷 장애물 센서 이상 · 자율주행 중단, 저속 수동 운전',b:'🧽 센서 청소',d:3},tool:{t:'🔧 작업 장비 폭 이상(걸림) · 작업 중단',b:'🔧 작업기 점검',d:4}};
+const note=t=>{nt=t;nu=performance.now()+9000};
+function startEngine(){sfx('engine');engine=true;boot=2.2;note('🔑 시동 · 자가진단: GPS 위성 12개 RTK 고정 · 센서 정상 · 타이어 2.2bar · 연료 '+Math.round(fuel/stat(2)*100)+'%');say('시스템 자가진단 중…')}
+function fault(k){sfx('blip');const d=FT[k];flt={k,dur:d.d,wasAuto:auto===1,na:0,hot:0};fixing=false;fixT=0;if(k==='eng')temp=92;if(k==='fuel'){fuel=Math.min(fuel,stat(2)*.5);path=[{x:0,y:14}];pi=0;auto=1}if(k==='punc'||k==='gps'||k==='sen')auto=0;say(d.t)}
+function startFix(){if(!flt)return;P.v=0;auto=0;fixing=true;fixT=0;say('🔧 정지 후 조치를 시작합니다')}
+function askFault(){if(!flt||fixing)return;const k=flt.k,d=FT[k],T=()=>performance.now();flt.na=T()+20000;
+ const fixB=[`${d.b} <small>(${d.d}초 · 끝나면 ${flt.wasAuto?'자동주행 재개':'정상 복귀'})</small>`,startFix],
+ slow=t=>[t,()=>{flt.na=T()+40000;say('조심해서 계속 갑니다')}],
+ man=t=>[t,()=>{setMode('M');flt.na=T()+40000;say('수동으로 계속 갑니다')}];
+ const o={eng:[fixB,slow('🐢 저속으로 계속 가기 <small>(100℃가 되면 다시 묻습니다)</small>')],
+  tire:[fixB,slow('🐢 60% 속도로 계속 가기')],
+  punc:[fixB],
+  fuel:[['🏠 출발점으로 복귀 (자동 · 수리와 급유)',()=>{path=[{x:0,y:14}];pi=0;auto=1;engine=true;setMode('A');flt.na=1e15}],['⛏ 남은 연료로 계속 작업하기',()=>{auto=0;path=[];pi=0;flt=null;note('⚠ 연료가 부족할 수 있어요')}]],
+  gps:[fixB,man('🕹 수동 운전으로 계속 가기 <small>(자율주행은 쓸 수 없어요)</small>')],
+  sen:[fixB,man('🕹 수동 저속 운전으로 계속 가기')],
+  tool:[fixB,['🚜 작업은 그만하고 이동만 하기',()=>{tool=0;flt=null;note('작업기를 접고 이동 모드로 전환했어요')}]]}[k];
+ show(`<h3>⚠ ${d.t}</h3><p>AI가 문제를 감지했어요. 어떻게 할까요?</p>`,o)}
+function resumePrompt(){if(isOpen())return;show('<h3>✅ 복구 완료</h3><p>자율주행을 다시 시작할까요?</p>',[['▶ 예, 자동주행 재개',()=>{setMode('A');auto=1}],['🕹 수동으로 계속',()=>setMode('M')]])}
+function spawnEvent(){
+ if(rnd()<.45){const ks=['tire','punc','eng','fuel','gps','sen'].concat(tool?['tool']:[]);return fault(ks[Math.floor(rnd()*ks.length)])}
+ const pool=SIT.filter(x=>x[1]<3&&!x[3].tp).concat([['통신',2,'📶 통신 끊김! 복구 시도 중 – 안전 정지',{f:{dur:5,done:'✅ 통신 복구 – 자율주행 재개'}}]]),x=pool[Math.floor(rnd()*pool.length)],c=x[3],msg=x[2],ic=ic1(msg);
+ if(c.f){puT=c.f.dur;puRes=auto===1;puMsg=c.f.done;const m=c.f.msg||msg;note(m);return say(m)}
+ if(c.fog){fogT=20;note(msg);return say(msg)}
+ if(c.e&&ents.some(e=>!e.dead))return evT=8;
+ const fx=Math.sin(P.a),fy=-Math.cos(P.a),rx=Math.cos(P.a),ry=Math.sin(P.a),W=(x,f)=>[P.x+fx*(f+8)+rx*x,P.y+fy*(f+8)+ry*x],ttl=performance.now()+45000,a=W(0,4);
+ if(Math.abs(a[0])>24||Math.abs(a[1])>24)return evT=4;
+ (c.o||[]).forEach((o,i)=>{const w=W(o[0],o[1]),ob=O(w[0],w[1],o[2],o[3],o[4],i?0:msg,ic,x[0]);ob.ttl=ttl;obs.push(ob)});
+ (c.z||[]).forEach(q=>{const w=W(q[0],q[1]);zn.push({x:w[0],y:w[1],r:q[2],k:q[3],f:q[4],msg,ttl})});
+ (c.e||[]).forEach(e=>{const w=W(e[0],e[1]);ents.push({x:w[0],y:w[1],x0:w[0],y0:w[1],vx:rx*e[2]+fx*e[3],vy:ry*e[2]+fy*e[3],r:e[4],amp:e[6],go:1,msg,ic,nm:x[0],ph:0})});
+ note(msg);say(msg)}
+function startSit(n){finTk++;const [nm,cat,msg,c]=SIT[n],ic=ic1(msg);run={i:-1,sit:n,m:[nm,msg,'sit',0,0,40,150],t:0,n:0,z:[0,-18],c,msg,how:'',cap:1};run.d0=32;
+ P.x=0;P.y=14;P.a=0;P.v=0;hits=0;fuel=stat(2);cap=c.fog?.5:1;temp=c.tp?c.tp.t0:70;fogT=c.fog?60:0;puT=0;flt=null;fixing=false;boot=0;ai.on=0;clearTracks();
+ obs=(c.o||[]).map(a=>O(a[0],-a[1],a[2],a[3],a[4],'',ic,nm));if(obs[0])obs[0].msg=msg;
+ zn=(c.z||[]).map(([x,z,r,k,f])=>({x,y:-z,r,k,f,msg}));
+ ents=(c.e||[]).map(([x,z,vx,vz,r,col,amp])=>({x,y:-z,x0:x,y0:-z,vx,vy:-vz,r,amp,ic,nm,msg,ph:0}));
+ tiles=mt;mt.forEach(t=>{t.s=0;t.mark=false;t.t=0});refreshAct();engine=true;tool=0;path=[{x:0,y:-18}];pi=0;auto=1;setMode('A');
+ show(`<h3>${n+1}. ${nm}</h3><p>${msg}</p><p>AI 트랙터가 스스로 대응합니다. 직접 운전하려면 [수동] 모드로 바꾸세요. 노란 원까지 안전하게 도착하면 성공!</p>`,[['▶ 시작하기',()=>{}]]);ui()}
+function sitEv(dt){const c=run.c;
+ if(c.f&&!run.fd&&run.t>=(c.f.at||0)&&Math.abs(P.v)>.3){run.fd=1;const f=c.f;
+  if(f.cap)run.cap=f.cap;
+  if(f.ret){path=[{x:0,y:14}];pi=0;auto=1;run.z=[0,14];run.d0=32}
+  if(f.dur){puAsk=auto===1&&!f.res;puT=f.dur;puRes=auto===1?f.res:0;puMsg=f.done||''}
+  note(f.msg);say(f.msg)}
+ if(c.tp&&!run.tpd){const tp=c.tp;
+  if(run.cool>0){run.cool-=dt;temp=Math.max(78,temp-(temp-78)*dt*.8);if(run.cool<=0){run.tpd=1;temp=78;note('✅ 냉각 완료 – 주행 재개');say('✅ 냉각 완료');if(run.wasA)auto=1}}
+  else{if(Math.abs(P.v)>.3)temp+=tp.rate*dt;if(temp>=100){run.cool=tp.cool;run.wasA=auto===1;auto=0;P.v=0;note(tp.msg);say(tp.msg)}}}}
+
+/* ---------- 메뉴 ---------- */
+const missions=(a,b)=>M.slice(a,b).map((m,k)=>{const i=a+k;return[`${!unlocked(i)?'🔒 ':S.stars[i]?'✅ ':'▶ 도전 가능 · '}${i+1}. ${m[0]} ${'★'.repeat(S.stars[i]||0)}<br><small>${m[1]} · ${m[6]}초 · ${m[5]}코인</small>`,()=>start(i),!unlocked(i)]});
+const needCount=k=>ACT.filter(t=>k===1?(t.s===0||t.s===4):k===2?t.s===1:t.s===3).length;
+const growCount=()=>ACT.filter(t=>t.s===2).length;
+const taskOn=()=>tool&&path.length>pi?tool:0;
+function startTask(k){tool=k;genPath();setMode('A');if(!path.length){tool=0;ui();return}
+ if(!engine){startEngine();say('시동이 걸리면 [▶ 자동주행]을 눌러 시작하세요')}
+ else if(boot<=0&&!(flt&&['gps','sen','punc'].includes(flt.k))){auto=1;say('🚜 '+TN[k]+' 시작!')}ui()}
+function beginTask(k,force){
+ const act=taskOn();
+ if(k===0){if(!act){tool=0;ui();return}
+  if(!force)return show(`<h3>⏸ 작업 중단</h3><p>${TN[act]} 작업이 아직 <b>${needCount(act)}칸</b> 남았어요. 멈출까요?</p>`,[['⏹ 멈추고 이동 모드로',()=>beginTask(0,1)],['▶ 계속 작업하기',()=>{}]]);
+  tool=0;path=[];pi=0;auto=0;P.v=0;say('작업을 멈췄습니다');ui();return}
+ if(act===k&&!force)return say('이미 '+TN[k]+' 작업 중이에요');
+ if(act&&act!==k&&!force)return show(`<h3>⏸ ${TN[act]} 작업이 진행 중이에요</h3><p>아직 <b>${needCount(act)}칸</b>이 남았어요. 어떻게 할까요?</p><p><small>끝낸 칸은 그대로 남아 다음 작업에 이어집니다.</small></p>`,[[`▶ ${TN[act]} 계속하기`,()=>{}],[`⏭ 여기서 멈추고 ${TN[k]}(으)로 넘어가기`,()=>beginTask(k,1)]]);
+ if(act){auto=0;P.v=0;path=[];pi=0}
+ const n1=needCount(1),n2=needCount(2),n3=needCount(3),g=growCount(),no=['아니오',()=>{}];
+ if(needCount(k)>0)return startTask(k);
+ tool=0;ui();
+ if(k===1)return show('<h3>🚜 갈 밭이 없어요</h3><p>모든 칸이 이미 갈아졌거나 작물이 자라고 있어요.'+(n3?` 익은 작물이 <b>${n3}칸</b> 있으니 수확부터 할까요?`:'')+'</p>',n3?[['🌾 예, 수확하기',()=>beginTask(3)],no]:[['확인',()=>{}]]);
+ if(k===2)return show('<h3>🌱 심을 땅이 없어요</h3><p>'+(n1?'먼저 밭을 갈아야 씨앗을 심을 수 있어요. 밭갈기부터 할까요?':'이미 모든 칸에 작물이 있어요.')+'</p>',n1?[['🚜 예, 밭갈기 시작',()=>beginTask(1)],no]:[['확인',()=>{}]]);
+ return show('<h3>🌾 수확할 작물이 없어요</h3><p>'+(g?`작물이 자라는 중이에요 (<b>${g}칸</b>). 익으면 알려 드릴까요?`:n2?'갈아 둔 땅에 먼저 파종할까요?':'밭을 갈고 씨앗을 심어야 수확할 수 있어요. 밭갈기부터 할까요?')+'</p>',g?[['⏳ 예, 익으면 알려주기',()=>{wait3=1;say('익으면 알려 드릴게요')}],no]:n2?[['🌱 예, 파종 시작',()=>beginTask(2)],no]:[['🚜 예, 밭갈기 시작',()=>beginTask(1)],no])}
+function chainPrompt(done){if(run||isOpen()||!done)return;
+ const t={1:['✅ 밭갈기 완료!','이어서 <b>파종</b>할까요? 갈아 둔 땅에 씨앗을 심어요.',['🌱 예, 파종 시작',()=>beginTask(2)]],
+  2:['✅ 파종 완료!','작물이 자라는 중이에요. 익으면 알려 드릴까요?',['⏳ 예, 익으면 알려주기',()=>{wait3=1;say('익으면 알려 드릴게요')}]],
+  3:['✅ 수확 완료!','다음 농사를 위해 밭을 다시 갈까요?',['🚜 예, 밭갈기 시작',()=>beginTask(1)]]}[done];
+ show(`<h3>${t[0]}</h3><p>${t[1]}</p>`,[t[2],['아니오, 괜찮아요',()=>{}]])}
+const clampN=v=>Math.max(-26,Math.min(26,v));
+function genPath(){
+ const want={1:t=>t.s===0||t.s===4,2:t=>t.s===1,3:t=>t.s===3}[tool];
+ if(!want)return say('먼저 작업(경운·파종·수확)을 선택하세요');
+ const list=ACT.filter(t=>run&&run.m[2]==='spray'?t.mark:want(t)).sort((a,b)=>a.f-b.f||a.x-b.x||((Math.round(a.x/2)&1)?a.y-b.y:b.y-a.y));
+ path=list.map(t=>({x:t.x,y:t.y}));pi=0;if(path.length>1){const a=path[path.length-2],b=path[path.length-1],dx=b.x-a.x,dy=b.y-a.y,l=Math.hypot(dx,dy)||1;path.push({x:clampN(b.x+dx/l*3),y:clampN(b.y+dy/l*3)})}say(path.length?'작업 경로 생성! 자동주행을 누르세요':'작업할 칸이 없습니다');
+}
+function diag(){const k=flt&&flt.k,pct=fuel/stat(2)*100,tp=k==='tire'?1.4:k==='punc'?.3:2.2;
+ const R=[['🛰','GPS',k==='gps'?'신호 불량 (±3m)':'RTK 고정 · 위성 12개 · ±'+(10-S.up[3]*2.5)+'cm',k==='gps'?2:0],['📷','장애물 센서',k==='sen'?'차단됨':'감지거리 '+stat(4)+'m · 라이다+카메라',k==='sen'?2:0],['🛞','타이어',tp.toFixed(1)+'bar',k==='punc'?2:k==='tire'?1:0],['⛽','연료',pct.toFixed(0)+'%',k==='fuel'?2:pct<20?1:0],['🌡','엔진',temp.toFixed(0)+'℃',temp>=100?2:temp>88?1:0],['🔧','작업기','작업폭 '+(stat(5)*2).toFixed(1)+'m'+(k==='tool'?' · 걸림':''),k==='tool'?2:0]];
+ show('<h3>🩺 AI 진단</h3>'+R.map(r=>`<p style="padding:6px 8px;border-radius:8px;background:${['#dff3dc','#fff0b8','#ffd0cc'][r[3]]}">${r[0]} <b>${r[1]}</b> · ${r[2]}</p>`).join('')+'<p><small>※ 모든 수치는 게임 속 가상 값입니다.</small></p>',[['확인',()=>{}]])}
+function menu(n,c){
+ if(n===8)return show('<h3>📖 자율주행 길잡이</h3>'+GUIDE,[]);
+ if(n===7)return show('<h3>돌발상황 35선</h3>',CAT.map((t,k)=>[t,()=>menu(6,k)]));
+ if(n===6)return show('<h3>'+CAT[c]+'</h3>',SIT.map((x,i)=>x[1]===c&&[(S.sit[i]?'✅ ':'▶ ')+(i+1)+'. '+x[0],()=>startSit(i)]).filter(Boolean));
+ const day=+today(),open=[0,3,4,5].filter(unlocked),di=open[day%open.length];
+ if(n===0)show('<h3>🎯 미션 (순서대로 해금)</h3>',[['📅 오늘의 도전: '+M[di][0]+(S.daily===today()?' (보상 완료)':' +200코인'),()=>start(di,true)],...missions(0,15),['⚠ 돌발상황 35선 연습',()=>menu(7)],['♾ 무한 주행 (최고 '+S.best.toFixed(0)+'m)',()=>{finTk++;run=null;toFarm();clean=0;obs=baseObs();for(let k=0;k<14;k++){const x=rnd()*48-24,y=rnd()*48-24;if(Math.hypot(x-P.x,y-P.y)>7)obs.push(O(x,y,1,k%2))}say('충돌 없이 최대한 멀리 달리세요!')}]]);
+ if(n===1)show('<h3>자율주행 연구소</h3>',[['📖 자율주행 길잡이 (GPS·센서·AI 판단)',()=>menu(8)],['⏯ 자동주행 일시정지/재개',()=>{auto=auto===1?2:auto?1:0}],['🏠 출발점 복귀',()=>{path=[{x:0,y:14}];pi=0;engine=true;setMode('A');auto=1}],['🚜 속도 조절 ('+Math.round(speedSet*100)+'%)',()=>{speedSet=speedSet>=1?.4:speedSet+.3}],['⚠ 돌발상황 35선 연습',()=>menu(7)]]);
+ if(n===2&&run)return show('<h3>🎯 미션 진행 중</h3><p>작업장 작업은 <b>자유 주행</b>에서만 할 수 있어요. 미션과 작업이 섞이지 않도록 구분했습니다.</p><p>지금 미션을 그만두고 작업장으로 갈까요?</p>',[['예, 미션을 그만두고 작업장으로',()=>{quitMission();menu(2)}],['아니오, 미션 계속하기',()=>{}]]);
+ if(n===2)show('<h3>농업 작업장</h3><p><small>작업을 고르면 AI가 작업 경로를 만들어 줍니다. 이어서 [▶ 자동주행]!</small></p>',[1,2,3].map(k=>[TN[k]+' 시작 (작업 경로 자동 생성)',()=>beginTask(k)]));
+ if(n===3)show(`<h3>트랙터 정비소 (${S.coin}코인)</h3>`,UP.map((u,i)=>{const l=S.up[i],cc=150*(l+1);return[`${u} Lv${l} · ${l<3?`성능 ${+stat(i).toFixed(1)} → ${+stat(i,l+1).toFixed(1)} (${cc}코인)`:'최고 단계'}`,()=>{S.coin-=cc;S.up[i]++;save();menu(3)},l>=3||S.coin<cc]}));
+ if(n===5){const cc=[600,1500,3000][S.land],lv=[2,4,6][S.land],w=Object.keys(S.stars).length,nx=['스마트 농장 — 밭 2번 해금','첨단 농장 — 비닐하우스·과수원 + AI 보조 트랙터 1대','자율농업 단지 — 관제탑·솔라 + AI 보조 트랙터 2대'][S.land];
+  show(`<h3>🏡 나의 ${LAND[S.land]} · 경영 보고서</h3>작업 ${S.area}칸 · 수확 ${S.crop}t<br>미션 시간 ${S.time.toFixed(0)}초 · 누적 충돌 ${S.hit} · 회피 ${avoided}<br>무사고 최고 ${S.best.toFixed(0)}m / 현재 ${clean.toFixed(0)}m<br>AI 보조 트랙터 ${HP.length}대${HP.length?' (미션 중이 아닐 때 자동 작업 · 수익)':''}<br>배지 ${w}/15: ${M.filter((m,i)=>S.stars[i]).map(m=>'🏅'+m[0]).join(' ')||'없음'}`,[...(cc?[[`🌱 ${nx}<br><small>${cc}코인 · Lv${lv} 필요</small>`,()=>{if(S.coin>=cc&&level()>=lv){S.coin-=cc;S.land++;refreshAct();buildBG();save();say('🌱 '+LAND[S.land]+'(으)로 성장했습니다!');celebrate('🌱 농장 성장!')}},S.coin<cc||level()<lv]]:[['🏆 최고 단계의 농장입니다',()=>{},1]]),['⚙ 그래픽 절약 모드: '+(low?'켜짐 (끄려면 누르기)':'꺼짐 (느리면 켜 보세요)'),()=>{low=low?0:1;S.low=low;dpr=low?1:Math.min(devicePixelRatio||1,1.5);size();save()}],['🔄 처음부터 다시하기',askReset]])}
+}
+[['🎯<br>미션',0],['🔬<br>연구소',1],['🌾<br>작업장',2],['🔧<br>정비소',3],['🏡<br>내 농장',5]].forEach(([t,i])=>{const b=document.createElement('button');b.innerHTML=t;b.onclick=()=>menu(i);$('nav').appendChild(b)});
+function welcome(){show('<h3>🚜 AI 자율농업 챌린지</h3><p>실제 자율주행 트랙터처럼 <b>GPS</b>로 위치를 알고 <b>장애물 센서</b>로 앞을 살피며 스스로 달립니다. 여러분은 안전을 지켜보는 운전자예요.</p><p>① 시동(자가진단) → ② 조이스틱으로 운전 또는 [AI 자율] 모드에서 지도 탭 → ③ AI가 장애물을 <b>감지·분석·우회</b>하는 모습 보기 → ④ 경고가 뜨면 정지하고 [조치]</p>',[['▶ 1번 미션 시작',()=>start(0)],['📖 자율주행 길잡이',()=>menu(8)],['🎯 미션 목록',()=>menu(0)]])}
+
+/* ---------- 입력 ---------- */
+function setMode(m){mode=m;if(m==='M'){auto=0}else{resetInput()}Kt=m==='A'?clamp(Math.min(W,H)/50,5,Kb):Kb;ui()}
+function estop(){sfx('tick');const was=auto===1;auto=0;P.v=0;resetInput();say(was?'🛑 긴급 정지! [▶ 자동주행]으로 재개':'🛑 정지');if(ai.on&&ai.kind==='stop'){}}
+const jy=$('joy'),knob=jy.firstChild;let jid=null;
+const jmove=e=>{const r=jy.getBoundingClientRect(),R=r.width/2,dx=e.clientX-(r.left+R),dy=e.clientY-(r.top+R),d=Math.hypot(dx,dy),s=d>R*.75?R*.75/d:1,x=dx*s,y=dy*s;knob.style.transform=`translate(${x}px,${y}px)`;const jx=x/(R*.75),jv=-y/(R*.75);joy.x=Math.abs(jx)<.12?0:jx;joy.y=Math.abs(jv)<.18?0:jv};
+jy.onpointerdown=e=>{jid=e.pointerId;try{jy.setPointerCapture(e.pointerId)}catch(_){}jmove(e);e.preventDefault()};
+jy.onpointermove=e=>{if(e.pointerId===jid)jmove(e)};
+const jend=e=>{if(e.pointerId!==jid)return;jid=null;joy.x=joy.y=0;knob.style.transform=''};
+jy.onpointerup=jy.onpointercancel=jy.onlostpointercapture=jend;
+const KM={arrowup:'w',arrowdown:'s',arrowleft:'a',arrowright:'d'};
+root.addEventListener('mouseenter',()=>{focus=true});root.addEventListener('mouseleave',()=>{focus=false;resetInput()});
+root.addEventListener('pointerdown',()=>{focus=true});
+document.addEventListener('pointerdown',e=>{if(!root.contains(e.target)){focus=false;resetInput()}},true);
+addEventListener('keydown',e=>{if(!focus||isOpen())return;const k=KM[e.key.toLowerCase()]||e.key.toLowerCase();
+ if(k===' '){estop();e.preventDefault();return}
+ if('wasd'.includes(k)&&k.length===1){if(mode!=='M')setMode('M');keys[k]=1;auto=0;e.preventDefault()}});
+addEventListener('keyup',e=>{keys[KM[e.key.toLowerCase()]||e.key.toLowerCase()]=0});
+addEventListener('blur',resetInput);
+$('stop').onclick=estop;
+$('be').onclick=()=>{if(engine){engine=false;auto=0}else startEngine();ui()};
+$('go').onclick=()=>{startEngine();ui()};
+$('top').onclick=e=>{if(e.target.closest&&e.target.closest('[data-snd]')){S.mute=S.mute?0:1;if(!S.mute){audio();sfx('tick')}cache.top=null;hud(performance.now());save()}};
+$('bm').onclick=()=>setMode(mode==='M'?'A':'M');
+$('bw').onclick=()=>{if(run)return say('미션 중에는 작업을 바꿀 수 없어요. 작업장은 자유 주행에서 이용하세요');const nx=(tool+1)%4;if(taskOn())return beginTask(nx);tool=nx;ui()};
+$('bd').onclick=diag;
+$('rb').onclick=askReset;
+$('alert').onclick=e=>{if(e.target.id!=='fp-fix')diag()};
+$('ub').onclick=()=>{if(pi>=path.length)return say('지울 지점이 없습니다');path.pop();say('마지막 지점을 취소했습니다')};
+$('cb').onclick=()=>{path=[];pi=0;auto=0;say('경로를 모두 지웠습니다')};
+$('ab').onclick=()=>{
+ if(auto===1){auto=2;return say('⏸ 일시정지 · 다시 누르면 재개')}
+ if(auto===2){auto=1;return say('▶ 자동주행 재개')}
+ if((!path.length||pi>=path.length)&&tool)genPath();
+ if((!path.length||pi>=path.length)&&run&&run.m[2]==='auto')return say('지도(땅)를 탭해 노란 원 안에 지점을 찍으세요');
+ if(!path.length||pi>=path.length)return say('경로가 없습니다. 땅을 탭해 지점을 찍거나 작업장을 이용하세요');
+ if(flt&&['gps','sen','punc'].includes(flt.k))return askFault();
+ if(boot>0)return say('자가진단 중입니다');
+ if(!engine)return startEngine();
+ auto=1;ui()};
+$('fix').onclick=e=>{e.stopPropagation();if(!flt)return;if(flt.k==='fuel'){path=[{x:0,y:14}];pi=0;auto=1;engine=true;return say('출발점으로 자동 복귀합니다')}startFix()};
+addEventListener('contextmenu',e=>{if(root.contains(e.target))e.preventDefault()});
+function guide(){if(run.sit!==undefined)return run.msg;if(!engine)return '① [시동 켜기]를 누르세요';let t=run.how;const z=run.z;
+ if(z){let d=Math.atan2(z[0]-P.x,-(z[1]-P.y))-P.a;d=Math.atan2(Math.sin(d),Math.cos(d));t+=` | ${Math.abs(d)<.3?'⬆ 직진':Math.abs(d)>2.4?'⬇ 뒤쪽':d>0?'➡ 오른쪽':'⬅ 왼쪽'} ${Math.hypot(z[0]-P.x,z[1]-P.y).toFixed(0)}m`}return t}
+function ui(){$('go').style.display=engine?'none':'';$('be').textContent=engine?'🔑 시동 끄기':'🔑 시동 켜기';$('bw').textContent='🔧 작업: '+TN[tool];$('bm').textContent=mode==='M'?'🕹 수동 운전':'🤖 AI 자율';$('bm').className=mode==='A'?'on':'';$('joy').style.display=mode==='M'?'':'none';mc.style.pointerEvents=mode==='A'?'auto':'none';mc.style.borderColor=mode==='A'?'#ffd23f':'#fff';$('aib').style.display=mode==='A'?'flex':'none';$('ab').textContent=auto===1?'⏸ 일시정지':'▶ 자동주행'}
+
+/* ---------- 그래픽 (Canvas 2D · 외부 라이브러리 없음) ---------- */
+const cv=$('cv'),stage=$('stage'),ctx=cv.getContext('2d',{alpha:false}),mc=$('mini'),mg=mc.getContext('2d');
+let fyc=.58,W=1,H=1,K=16,Kt=16,dpr=Math.min(devicePixelRatio||1,low?1:1.5),camx=P.x,camy=P.y,ox=0,oy=0;
+function size(){cv.width=Math.round(W*dpr);cv.height=Math.round(H*dpr);Kb=clamp(Math.min(W,H*.8)/22,11,26);Kt=mode==='A'?clamp(Math.min(W,H)/50,5,Kb):Kb;if(first){K=Kt;first=0}}
+let Kb=16,first=1
+const fit=()=>{W=stage.clientWidth||1;H=stage.clientHeight||1;size()};
+if(window.ResizeObserver)new ResizeObserver(fit).observe(stage);else addEventListener('resize',fit);
+fit();
+const BS=10,BG=document.createElement('canvas'),TRC=document.createElement('canvas');BG.width=BG.height=TRC.width=TRC.height=62*BS;
+const bg=BG.getContext('2d'),trg=TRC.getContext('2d');
+function clearTracks(){trg.clearRect(0,0,620,620)}
+const sprC={};
+function spr(e){let c=sprC[e];if(!c){c=document.createElement('canvas');c.width=c.height=64;const g=c.getContext('2d');g.font='46px "Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif';g.textAlign='center';g.textBaseline='middle';g.fillText(e,32,36);sprC[e]=c}return c}
+function buildBG(){const g=bg;g.setTransform(BS,0,0,BS,31*BS,31*BS);
+ g.fillStyle='#79b84a';g.fillRect(-31,-31,62,62);
+ g.fillStyle='#72b044';for(let i=-30;i<30;i+=6)g.fillRect(-31,i,62,3);
+ g.fillStyle='#c9a66b';g.fillRect(-2,-31,4,62);g.fillRect(-31,12.5,62,3);
+ g.fillStyle='#b8955a';g.fillRect(-.12,-31,.24,62);
+ for(let f=0;f<2;f++){const x0=f?4:-20,on=f<=Math.min(S.land,1);g.fillStyle=on?'#8fae55':'#6f9a45';g.fillRect(x0,-8,16,16);g.strokeStyle='#7a5230';g.lineWidth=.2;g.strokeRect(x0,-8,16,16);
+  if(!on){g.fillStyle='#fff';g.font='1px sans-serif';g.textAlign='center';g.fillText('🔒 확장 시 개방',x0+8,0.4)}}
+ g.strokeStyle='#7a5230';g.lineWidth=.25;g.setLineDash([.6,.5]);g.strokeRect(-28.6,-28.6,57.2,57.2);g.setLineDash([]);
+ const tree=(x,y,s)=>{g.fillStyle='#5b3b26';g.fillRect(x-.15*s,y,.3*s,.8*s);g.fillStyle='#2f7d3a';g.beginPath();g.arc(x,y-.2*s,1.2*s,0,6.3);g.fill();g.fillStyle='#3f9b45';g.beginPath();g.arc(x-.3*s,y-.5*s,.7*s,0,6.3);g.fill()};
+ for(let k=-28;k<=28;k+=5){tree(k,-29.6,1);tree(29.6,k,1);tree(-29.6,k,1);tree(k,29.6,1)}
+ g.fillStyle='#b5533c';g.fillRect(-25,19,6,5);g.fillStyle='#5b4038';g.beginPath();g.moveTo(-26,19);g.lineTo(-22,16);g.lineTo(-18,19);g.fill();g.fillStyle='#e8d9b0';g.fillRect(-23,21,2,3);
+ if(S.land>=2){g.fillStyle='#dff3ff';g.fillRect(-17,-26,9,4);g.strokeStyle='#8cc5e0';g.lineWidth=.15;for(let i=1;i<6;i++){g.beginPath();g.moveTo(-17+i*1.5,-26);g.lineTo(-17+i*1.5,-22);g.stroke()}g.fillStyle='#7ac27a';for(let i=0;i<6;i++)g.fillRect(-16.6+i*1.5,-24.5,.8,1.2);for(let k=0;k<6;k++)tree(6+k*3,-24,.9)}
+ if(S.land>=3){g.fillStyle='#c9ccd0';g.fillRect(20,20,3,3);g.fillStyle='#4a6a8a';g.fillRect(19.6,19.6,3.8,1);g.fillStyle='#e04040';g.fillRect(21,17.5,.5,2.2);g.fillStyle='#2a3f66';for(let i=0;i<3;i++)g.fillRect(12+i*2.6,22,2.2,3);g.fillStyle='#fff';g.font='1.1px sans-serif';g.textAlign='center';g.fillText('통합 관제',21.5,26.5)}
+}
+buildBG();
+const COL=['#8fae55','#7a4a2a','#67402a','#5b3b26','#c2a15a'],FC={5:'#2a6b3a',6:'#4a8ad0',8:'#1b1b1b',9:'#3a7fc0',12:'#7a5a3a',13:'#cfeaff',14:'#c8a850'};
+const PT=[],FTX=[],CF=[],HP=[];
+function puff(x,y,n,col,sp,life){if(low)n=Math.min(n,1);for(let i=0;i<n&&PT.length<44;i++)PT.push({x,y,vx:(rnd()-.5)*sp,vy:(rnd()-.5)*sp,l:life*(.6+rnd()*.6),m:life,c:col,r:.25+rnd()*.3})}
+const pop=(x,y,t)=>{if(FTX.length<8)FTX.push({x,y,t,l:1.2})};
+function tractor(g,x,y,a,body,roof,sc,imp){
+ g.save();g.translate(x,y);g.rotate(a);g.scale(sc,sc);
+ g.fillStyle='rgba(0,0,0,.18)';g.fillRect(-1.2,-1.7,2.6,4.1);
+ if(imp){const w=imp.w/sc,iy=1.9/sc;g.fillStyle='#555';g.fillRect(-.7,1.8,.14,iy-1.8);g.fillRect(.56,1.8,.14,iy-1.8);g.fillStyle=imp.on?'#9aa0a8':'#6b7077';g.fillRect(-w,iy,w*2,.7);if(imp.on){g.fillStyle='#ffffff66';for(let i=-w+.3;i<w-.2;i+=.55)g.fillRect(i,iy+.7,.22,.35)}}
+ g.fillStyle='#1c1c1c';g.fillRect(-1.35,.05,.6,1.65);g.fillRect(.75,.05,.6,1.65);
+ g.fillStyle='#555';const o=((wp*.8)%.4+.4)%.4;for(let i=-1;i<4;i++){const yy=.1+i*.4+o;if(yy>.05&&yy<1.65){g.fillRect(-1.35,yy,.6,.1);g.fillRect(.75,yy,.6,.1)}}
+ g.fillStyle='#1c1c1c';g.fillRect(-1.1,-1.8,.4,.95);g.fillRect(.7,-1.8,.4,.95);
+ g.fillStyle='#444';g.fillRect(-.8,-1.4,1.6,.16);
+ g.fillStyle=body;g.fillRect(-.6,-2.2,1.2,2.3);g.fillStyle='#ffffff45';g.fillRect(-.09,-2.2,.18,2.2);
+ g.fillStyle='#222';g.fillRect(-.42,-2.3,.84,.16);g.fillStyle='#fff6a8';g.fillRect(-.55,-2.34,.2,.1);g.fillRect(.35,-2.34,.2,.1);
+ g.fillStyle='#333';g.fillRect(.34,-1.3,.16,.7);
+ g.fillStyle=body;g.fillRect(-.95,0,1.9,2);g.fillStyle=roof;g.fillRect(-.85,.1,1.7,1.8);g.fillStyle='#9fd4ee';g.fillRect(-.85,.1,1.7,.4);
+ g.fillStyle='#ffd23f';g.beginPath();g.arc(0,1.1,.3,0,6.3);g.fill();
+ g.restore()}
+function drawFan(g,t){const r=stat(4),bad=flt&&flt.k==='sen',red=det.length>0;
+ g.save();g.translate(P.x,P.y);g.rotate(P.a);
+ g.globalAlpha=bad?.12:.17;g.fillStyle=bad?'#999':red?'#ff3322':'#33ff88';g.beginPath();g.moveTo(0,-1.5);g.arc(0,-1.5,r,-1.5708-.55,-1.5708+.55);g.closePath();g.fill();
+ if(!bad){g.globalAlpha=.55;g.strokeStyle=red?'#ff6655':'#7dffb0';g.lineWidth=.08;const an=-1.5708+Math.sin(t/260)*.55;g.beginPath();g.moveTo(0,-1.5);g.lineTo(Math.cos(an)*r,-1.5+Math.sin(an)*r);g.stroke()}
+ g.restore();g.globalAlpha=1}
+function veil(g,col,inner,outer,a){const sx=ox+P.x*K,sy=oy+P.y*K,gr=g.createRadialGradient(sx,sy,K*inner,sx,sy,K*outer);gr.addColorStop(0,'rgba('+col+',0)');gr.addColorStop(1,'rgba('+col+','+a+')');g.fillStyle=gr;g.fillRect(0,0,W,H)}
+function draw(dt,now){
+ const g=ctx,fx=Math.sin(P.a),fy=-Math.cos(P.a);
+ K+=(Kt-K)*Math.min(1,dt*5);
+ const ca=mode==='A',tx=ca?0:P.x+fx*1.5,ty=ca?-3:P.y+fy*1.5;fyc+=((ca?.55:.58)-fyc)*Math.min(1,dt*5);
+ camx+=(tx-camx)*Math.min(1,dt*(ca?3:4));camy+=(ty-camy)*Math.min(1,dt*(ca?3:4));
+ let shx=0,shy=0;if(shake>0){shx=(rnd()-.5)*shake;shy=(rnd()-.5)*shake;shake=Math.max(0,shake-dt*30)}
+ ox=W/2-camx*K+shx;oy=H*fyc-camy*K+shy;
+ g.setTransform(dpr,0,0,dpr,0,0);g.fillStyle='#4f8a36';g.fillRect(0,0,W,H);
+ g.setTransform(dpr*K,0,0,dpr*K,dpr*ox,dpr*oy);
+ g.drawImage(BG,-31,-31,62,62);
+ for(const t of ACT){if(t.s===0&&!t.mark)continue;g.fillStyle=t.mark?'rgba(255,136,0,.75)':COL[t.s];g.fillRect(t.x-.95,t.y-.95,1.9,1.9)}
+ if(!low)g.drawImage(TRC,-31,-31,62,62);
+ for(const [c,a,b] of [['#a7e08a',0,.34],['#3fae45',.34,.67],['#2a8a3a',.67,1.01]]){g.fillStyle=c;g.beginPath();for(const t of ACT)if(t.s===2){const f=t.t/GROW;if(f<a||f>=b)continue;const q=.1+f*.4;g.moveTo(t.x-.35+q,t.y-.3);g.arc(t.x-.35,t.y-.3,q,0,6.3);g.moveTo(t.x+.35+q,t.y+.3);g.arc(t.x+.35,t.y+.3,q,0,6.3)}g.fill()}
+ g.fillStyle='#f0c530';g.beginPath();for(const t of ACT)if(t.s===3){for(let a=0;a<4;a++){const px=t.x+(a&1?.4:-.4),py=t.y+(a&2?.4:-.4);g.moveTo(px+.3,py);g.arc(px,py,.3,0,6.3)}}g.fill();
+ for(const q of zn){g.globalAlpha=.7;g.fillStyle=FC[q.k]||'#7a5a3a';g.beginPath();g.arc(q.x,q.y,q.r,0,6.3);g.fill()}g.globalAlpha=1;
+ for(const o of obs){if(o.flat){g.globalAlpha=.78;g.fillStyle=FC[o.k]||'#888';g.beginPath();g.arc(o.x,o.y,o.r,0,6.3);g.fill();g.globalAlpha=1;const s=Math.min(2.4,o.r*1.3);g.drawImage(spr(o.ic),o.x-s/2,o.y-s/2,s,s)}
+  else{if(!low){g.fillStyle='rgba(0,0,0,.18)';g.beginPath();g.arc(o.x+.15,o.y+.2,o.r*.9,0,6.3);g.fill()}const s=Math.max(1.6,o.r*2.4);g.drawImage(spr(o.ic),o.x-s/2,o.y-s/2,s,s)}}
+ // 경로
+ if(path.length>pi){g.lineWidth=.14;g.setLineDash([.5,.4]);
+  if(ai.on&&ai.kind==='detour'&&ai.orig){g.strokeStyle='#cfd8d0';g.globalAlpha=.8;g.beginPath();g.moveTo(ai.orig[0].x,ai.orig[0].y);g.lineTo(ai.orig[1].x,ai.orig[1].y);g.stroke();g.globalAlpha=1}
+  g.strokeStyle='#ff2d75';g.beginPath();g.moveTo(P.x,P.y);for(let i=pi;i<path.length;i++)g.lineTo(path[i].x,path[i].y);g.stroke();g.setLineDash([]);
+  g.strokeStyle='#22e0ff';g.lineWidth=.22;let px=P.x,py=P.y;for(let i=pi;i<path.length;i++){const p=path[i];if(p.detour){g.beginPath();g.moveTo(px,py);g.lineTo(p.x,p.y);if(path[i+1])g.lineTo(path[i+1].x,path[i+1].y);g.stroke()}px=p.x;py=p.y}
+  g.fillStyle='#ff2d75';for(let i=pi;i<path.length;i++){g.beginPath();g.arc(path[i].x,path[i].y,.32,0,6.3);g.fill()}}
+ const z=run&&run.z;
+ if(z){const pl=.12*Math.sin(now/200);g.strokeStyle='#ffdd00';g.lineWidth=.35;g.beginPath();g.arc(z[0],z[1],2.3+pl,0,6.3);g.stroke();g.fillStyle='rgba(255,221,0,.22)';g.beginPath();g.arc(z[0],z[1],2.3,0,6.3);g.fill();g.drawImage(spr('🚩'),z[0]-.9,z[1]-1.8,1.8,1.8)}
+ for(const e of ents){if(e.dead)continue;const s=Math.max(1.7,e.r*2.6),b=e.go?Math.sin(e.ph)*.15:0;if(!low){g.fillStyle='rgba(0,0,0,.18)';g.beginPath();g.arc(e.x,e.y+.2,e.r*.9,0,6.3);g.fill()}g.drawImage(spr(e.ic),e.x-s/2,e.y-s/2+b,s,s)}
+ for(const h of HP)tractor(g,h.x,h.y,h.a,'#2a6fd0','#e6eefc',.55,{w:1.2,on:h.w>0});
+ drawFan(g,now);
+ g.fillStyle='rgba(255,255,255,.0)';
+ const pulse=.9+.25*Math.sin(now/300);g.strokeStyle='rgba(255,210,63,.55)';g.lineWidth=.1;g.beginPath();g.arc(P.x,P.y,1.5*pulse,0,6.3);g.stroke();
+ tractor(g,P.x,P.y,P.a,'#d8342c','#f1f1f1',.72,{w:stat(5),on:!!tool&&!(flt&&flt.k==='tool')});
+ for(const d of det.slice(0,4)){g.strokeStyle='#ff4433';g.lineWidth=.14;g.setLineDash([.4,.3]);g.beginPath();g.arc(d.x,d.y,d.r+.5,0,6.3);g.stroke();g.setLineDash([])}
+ for(const p of PT){g.globalAlpha=Math.max(0,p.l/p.m)*.55;g.fillStyle=p.c;g.beginPath();g.arc(p.x,p.y,p.r*(1.7-p.l/p.m*.7),0,6.3);g.fill()}g.globalAlpha=1;
+ // 화면 좌표 오버레이
+ g.setTransform(dpr,0,0,dpr,0,0);
+ if(run&&run.i===13)veil(g,'4,10,32',2.2,11,.88);
+ if(fogT>0)veil(g,'218,225,228',3,10,.8);
+ g.font='700 12px system-ui,sans-serif';g.textAlign='center';
+ for(const d of det.slice(0,4)){const sx=ox+d.x*K,sy=oy+d.y*K-(d.r+.8)*K;g.fillStyle='rgba(120,10,0,.85)';g.fillRect(sx-24,sy-12,48,15);g.fillStyle='#fff';g.fillText(d.d.toFixed(1)+'m',sx,sy)}
+ for(const f of FTX){g.globalAlpha=Math.min(1,f.l);g.fillStyle='#ffe66b';g.font='700 14px system-ui,sans-serif';g.fillText(f.t,ox+f.x*K,oy*1+f.y*K-(1.2-f.l)*K*1.5);}g.globalAlpha=1;
+ if(z){const sx=ox+z[0]*K,sy=oy+z[1]*K,x0=26,x1=W-26,y0=Math.min(150,H*.35),y1=H-110;
+  if(sx<x0||sx>x1||sy<y0||sy>y1){const cx=clamp(sx,x0,x1),cy=clamp(sy,y0,y1),an=Math.atan2(sy-H*fyc,sx-W/2);g.save();g.translate(cx,cy);g.rotate(an);g.fillStyle='#ffdd00';g.strokeStyle='#222';g.lineWidth=2;g.beginPath();g.moveTo(14,0);g.lineTo(-8,-10);g.lineTo(-8,10);g.closePath();g.fill();g.stroke();g.restore();g.fillStyle='#fff';g.font='700 11px system-ui,sans-serif';g.fillText(Math.hypot(z[0]-P.x,z[1]-P.y).toFixed(0)+'m',cx-Math.cos(an)*20,cy-Math.sin(an)*20+4)}}
+ if(flash>0){g.strokeStyle='rgba(255,40,30,'+flash+')';g.lineWidth=10;g.strokeRect(0,0,W,H);flash=Math.max(0,flash-dt*2.5)}
+ for(let i=CF.length-1;i>=0;i--){const c=CF[i];c.x+=c.vx*dt;c.y+=c.vy*dt;c.vy+=dt*.6;c.l-=dt;if(c.l<=0){CF.splice(i,1);continue}g.fillStyle=c.c;g.fillRect(c.x*W,c.y*H,6,9)}
+}
+function drawMini(){const g=mg,k=78/62,X=x=>(x+31)*k,Y=y=>(y+31)*k;
+ g.fillStyle='#79b84a';g.fillRect(0,0,78,78);
+ for(const t of ACT){g.fillStyle=t.mark?'#ff8800':t.s===3?'#e8c33c':t.s===2?'#3f9b45':COL[t.s];g.fillRect(X(t.x)-1.3,Y(t.y)-1.3,2.8,2.8)}
+ const dot=(x,y,r,c)=>{g.fillStyle=c;g.beginPath();g.arc(X(x),Y(y),r,0,6.3);g.fill()};
+ obs.forEach(o=>dot(o.x,o.y,Math.max(1.5,o.r*k*.8),'#555'));ents.forEach(e=>e.dead||dot(e.x,e.y,2,'#33f'));
+ for(let i=pi;i<path.length;i++)dot(path[i].x,path[i].y,1.4,'#f27');
+ if(run&&run.z)dot(run.z[0],run.z[1],4,'#fd0');
+ HP.forEach(h=>dot(h.x,h.y,2.2,'#2a6fd0'));
+ dot(P.x,P.y,3.2,'#d8342c');dot(P.x+Math.sin(P.a)*4,P.y-Math.cos(P.a)*4,1.5,'#fff')}
+
+let tapS=null;
+cv.addEventListener('pointerdown',e=>{tapS=[e.clientX,e.clientY]});
+cv.addEventListener('pointermove',e=>{if(tapS&&Math.hypot(e.clientX-tapS[0],e.clientY-tapS[1])>10)tapS=null});
+cv.addEventListener('pointercancel',()=>{tapS=null});
+function addPt(q){
+ if(Math.abs(q.x)>28||Math.abs(q.y)>28)return;sfx('tick');
+ if(run&&run.m[2]==='auto'){path=[q];pi=0;engine=true;boot=0;auto=1;say('자동주행 출발!');ui();return}
+ if(pi>=path.length){path=[];pi=0}path.push(q);say(`지점 ${path.length-pi}개 · [▶ 자동주행]을 누르세요`)}
+cv.addEventListener('pointerup',e=>{if(!tapS||isOpen())return;tapS=null;
+ if(mode!=='A'){if(!run||run.m[2]==='auto')say('🤖 [AI 자율] 모드에서 땅을 탭하면 경로를 찍을 수 있어요');return}
+ if(auto===1)return;
+ const r=cv.getBoundingClientRect();addPt({x:(e.clientX-r.left-ox)/K,y:(e.clientY-r.top-oy)/K})});
+mc.addEventListener('pointerup',e=>{if(mode!=='A'||auto===1||isOpen())return;const r=mc.getBoundingClientRect();addPt({x:(e.clientX-r.left)/r.width*62-31,y:(e.clientY-r.top)/r.height*62-31})});
+/* ---------- 시뮬레이션 ---------- */
+function aiStart(kind,sub){sfx('blip');ai.on=1;ai.kind=kind;ai.sub=sub;ai.t=0;ai.st=1;ai.rel=0}
+function step(dt){
+ let th=(keys.w?1:0)-(keys.s?1:0)+joy.y,tn=(keys.d?1:0)-(keys.a?1:0)+joy.x;
+ th=clamp(th,-1,1);tn=clamp(tn,-1,1);if(mode!=='M'){th=0;tn=0}
+ if((th||tn)&&!engine)say('먼저 [시동 켜기]를 누르세요');
+ if(tn&&!th&&auto!==1)th=.4;
+ const sens=flt&&flt.k==='sen'?0:fogT>0?stat(4)*.5:stat(4),fx=Math.sin(P.a),fy=-Math.cos(P.a),rx=Math.cos(P.a),ry=Math.sin(P.a);
+ let hold=0,zf=1;det.length=0;
+ for(const e of ents){if(e.dead)continue;if(e.go){e.x+=e.vx*dt;e.y+=e.vy*dt;e.ph+=dt*7;if(Math.hypot(e.x-e.x0,e.y-e.y0)>e.amp)e.dead=1}else if(P.y<4)e.go=1;
+  const dx=e.x-P.x,dy=e.y-P.y,d=Math.hypot(dx,dy);
+  let pr=0;if(sens&&d<sens+e.r+4&&dx*fx+dy*fy>-1){const sp=Math.max(3,Math.abs(P.v)),gv=e.go||P.y<8?1:0;for(let tt=0;tt<=2.2;tt+=.55){if(Math.hypot(e.x+e.vx*gv*tt-P.x-fx*sp*tt,e.y+e.vy*gv*tt-P.y-fy*sp*tt)<e.r+2.4){pr=1;break}}}
+  if((dx*fx+dy*fy>0&&d<sens+e.r+2&&Math.abs(dx*rx+dy*ry)<e.r+2)||pr||(sens&&d<e.r+3)){hold=1;hm=e.msg||'AI: 정지 대기';hs=`${e.ic} ${e.nm||'물체'} 전방 ${Math.max(0,d-e.r).toFixed(1)}m 감지 · 안전거리 확보 정지`}
+  if(sens&&d<sens+e.r&&d>.1&&dx*fx+dy*fy>d*.85)det.push({x:e.x,y:e.y,r:e.r,d:Math.max(0,d-e.r)})}
+ for(const o of obs){const dx=o.x-P.x,dy=o.y-P.y,d=Math.hypot(dx,dy);
+  if(o.msg&&!o.seen&&d<sens+o.r+3){o.seen=1;say(o.msg)}
+  if(sens&&d<sens+o.r&&d>.1&&dx*fx+dy*fy>d*.85)det.push({x:o.x,y:o.y,r:o.r,d:Math.max(0,d-o.r)})}
+ for(const q of zn)if(Math.hypot(P.x-q.x,P.y-q.y)<q.r){zf=Math.min(zf,q.f);if(!q.seen){q.seen=1;say(q.msg)}if(q.f<.36)P.a+=(rnd()-.5)*dt*1.5}
+ cap=1;const aiH=!!hold&&auto===1;
+ if(aiH&&!aiP){say(hm);aiStart('stop',hs)}else if(!aiH&&aiP){say('✅ 통과 확인 – 주행 재개');if(ai.on&&ai.kind==='stop')ai.t=Math.max(ai.t,.8)}aiP=aiH;
+ const detourOn=!!(path[pi]&&path[pi].detour);
+ if(ai.on){ai.t+=dt;
+  if(ai.kind==='detour')ai.st=ai.t<.35?1:ai.t<.75?2:ai.t<1.15?3:detourOn?4:5;else ai.st=ai.t<.3?1:ai.t<.7?2:aiH?3:5;
+  if(ai.st===5){ai.rel+=dt;if(ai.rel>1.4)ai.on=0}else ai.rel=0;
+  if(ai.kind==='detour'&&ai.st<4)cap=Math.min(cap,.5)}
+ if(boot>0){boot-=dt;th=0;tn=0;auto=0;if(boot<=0){note('✅ 자가진단 완료 · 자율주행 준비됨');sfx('ready')}}
+ if(puT>0){puT-=dt;auto=0;th=0;tn=0;if(puT<=0){note(puMsg);say(puMsg);if(puRes&&path[pi])auto=1;else if(puAsk&&path[pi])later(resumePrompt,300);puAsk=false}}
+ if(fogT>0){cap=Math.min(cap,.5);if(!(run&&run.sit!==undefined)&&(fogT-=dt)<=0)note('☀ 안개가 걷혔습니다')}
+ if(run&&run.sit!==undefined){cap=Math.min(cap,run.cap||1);sitEv(dt);if(run.cool>0){th=0;tn=0;auto=0}}
+ const fk=flt&&flt.k;
+ if(fk==='tire')cap=Math.min(cap,.6);
+ if(fk==='punc'||fk==='gps'||fk==='sen'){if(fk==='punc'){th=0;tn=0}if(auto===1){auto=0;say('자율주행 중단')}if(fk==='sen')cap=Math.min(cap,.5)}
+ if(fk==='eng'){if(!fixing){if(Math.abs(P.v)>.3)temp+=3.5*dt;else temp=Math.max(80,temp-1.5*dt)}cap=Math.min(cap,.5);if(temp>=100){th=0;tn=0;auto=0;if(!flt.hot){flt.hot=1;flt.na=0}}else if(temp<95)flt.hot=0}
+ else if(!(run&&run.c&&run.c.tp&&!run.tpd))temp+=((70+Math.abs(P.v)*1.2)-temp)*Math.min(1,dt*.5);
+
+ if(flt&&!fixing&&performance.now()>flt.na)askFault();
+ if(fk==='fuel'){if(fuel>8)fuel-=1.2*dt;if(Math.hypot(P.x,P.y-14)<4&&Math.abs(P.v)<.5){flt=null;fuel=stat(2);auto=0;note('✅ 정비 구역 도착 · 연료탱크 수리와 급유 완료')}}
+ if(fixing&&flt){th=0;tn=0;auto=0;if((fixT+=dt)>=flt.dur){const w=flt.wasAuto;if(flt.k==='eng')temp=72;flt=null;fixing=false;note('✅ 조치 완료 · 정상 복구');say('✅ 정상 복구');if(w&&path[pi])auto=1}}
+ if(S.stars[2]&&!(run&&run.i>=0&&run.i<3)&&!(run&&run.sit!==undefined)&&engine&&Math.abs(P.v)>.5&&!flt&&puT<=0&&boot<=0&&(evT-=dt)<=0){evT=30+rnd()*30;spawnEvent()}
+ if((cl+=dt)>2){cl=0;const n=performance.now();obs=obs.filter(o=>!o.ttl||o.ttl>n);zn=zn.filter(q=>!q.ttl||q.ttl>n);ents=ents.filter(e=>!e.dead)}
+ const max=stat(0)*speedSet*cap*zf;
+ if(auto===1&&path[pi]){
+  let t=path[pi];const dx=t.x-P.x,dy=t.y-P.y,len=Math.hypot(dx,dy);
+  if(len<stat(3)){pi++;if(pi>=path.length){auto=0;if(!run&&tool){const dn=tool;tool=0;say('✅ '+TN[dn]+' 작업 완료!');ui();later(()=>chainPrompt(dn),500)}else say('목적지 도착')}}
+  else{
+   for(const o of obs){const u=((o.x-P.x)*dx+(o.y-P.y)*dy)/(len*len),d=Math.hypot(P.x+dx*u-o.x,P.y+dy*u-o.y);
+    if(!t.detour&&u>0&&u<1&&u*len<sens+o.r&&d<o.r+1.7){const nx=-dy/len,ny=dx/len,sd=(o.x-P.x)*nx+(o.y-P.y)*ny>0?-1:1,od=Math.hypot(o.x-P.x,o.y-P.y)-o.r;
+     ai.orig=[{x:P.x,y:P.y},{x:t.x,y:t.y}];t={x:o.x+nx*sd*(o.r+3.8),y:o.y+ny*sd*(o.r+3.8),detour:1};path.splice(pi,0,t);avoided++;say('⚠ 장애물 감지: 우회 경로 생성');aiStart('detour',`${o.ic} ${o.nm} 전방 ${Math.max(0,od).toFixed(1)}m 감지 · 우회 경로 계산`);break}}
+   let d=Math.atan2(t.x-P.x,-(t.y-P.y))-P.a;d=Math.atan2(Math.sin(d),Math.cos(d));
+   tn=clamp(d*3,-1,1);th=Math.abs(d)>.5?.15:1;
+  }
+ }
+ if(hold&&auto===1){th=0;tn=0}
+ if(!engine||fuel<=0)th=0;
+ P.v+=(th*max*(th<0?.6:1)-P.v)*Math.min(1,dt*5);
+ steer+=(tn-steer)*Math.min(1,dt*10);
+ const tv=!engine||fuel<=0?0:auto===1?tn*stat(1)*1.8:steer*stat(1)*1.15*(P.v<-.3?-1:1);
+ P.a+=tv*dt;
+ const nx=P.x+Math.sin(P.a)*P.v*dt,ny=P.y-Math.cos(P.a)*P.v*dt;
+ const hit=Math.abs(nx)>28||Math.abs(ny)>28||obs.some(o=>{const d=Math.hypot(nx-o.x,ny-o.y);return d<o.r+1.2&&d<Math.hypot(P.x-o.x,P.y-o.y)})||ents.some(o=>!o.dead&&Math.hypot(nx-o.x,ny-o.y)<o.r+1.2&&Math.hypot(nx-o.x,ny-o.y)<Math.hypot(P.x-o.x,P.y-o.y));
+ let moveD=0;
+ if(hit){if(!touching){hits++;S.hit++;clean=0;say('💥 충돌! 자동 정지. 후진해서 빠져나오세요');shake=7;flash=.8;sfx('bump');if(navigator.vibrate)try{navigator.vibrate(40)}catch(e){}}P.v=0;auto=0}else{moveD=Math.hypot(nx-P.x,ny-P.y);P.x=nx;P.y=ny}
+ touching=hit;
+ clean+=moveD;if(clean>S.best)S.best=clean;
+ if(engine)fuel=Math.max(0,fuel-moveD*.12);
+ if(!run&&fuel<10)fuel=stat(2);
+ wp+=P.v*dt;
+ // 연출: 먼지·바퀴자국
+ if(engine&&Math.abs(P.v)>1.2&&(dustT-=dt)<=0){dustT=tool===1?.05:.1;puff(P.x-fx*1.1+(rnd()-.5)*1.4,P.y-fy*1.1+(rnd()-.5)*1.4,tool===1?2:1,tool===1?'#6a4a2a':'#c4a878',1.4,.7)}
+ if(!low&&moveD>0&&(trk+=moveD)>.35){trk=0;trg.fillStyle='rgba(40,25,10,.13)';const bx=P.x-fx*.6,by=P.y-fy*.6;for(const sg of[-1,1]){trg.fillRect((bx+rx*.75*sg+31)*BS-2,(by+ry*.75*sg+31)*BS-2,4,5)}}
+ for(let i=PT.length-1;i>=0;i--){const p=PT[i];p.x+=p.vx*dt;p.y+=p.vy*dt;if((p.l-=dt)<=0)PT.splice(i,1)}
+ for(let i=FTX.length-1;i>=0;i--)if((FTX[i].l-=dt)<=0)FTX.splice(i,1);
+ if(tool&&moveD>0&&!(flt&&flt.k==='tool')){const bx=P.x-fx*1.9,by=P.y-fy*1.9,w=stat(5);
+  for(const t of ACT){if(Math.abs(t.x-bx)>w||Math.abs(t.y-by)>w)continue;
+   let done=false;
+   if(run&&run.m[2]==='spray'){if(t.mark){t.mark=false;done=true}}
+   else if(tool===1&&(t.s===0||t.s===4)){t.s=1;done=true}
+   else if(tool===2&&t.s===1){t.s=2;t.t=0;done=true}
+   else if(tool===3&&t.s===3){t.s=4;S.crop++;done=true;puff(t.x,t.y,2,'#f0c530',2,.6);pop(t.x,t.y,'+수확')}
+   if(done){S.area++;if(run&&run.m[4])run.n++;if(tool===1)puff(t.x,t.y,1,'#6a4a2a',1.5,.6)}}}
+ {const seeding=tool===2&&auto===1&&pi<path.length;for(const set of [farm,mt])for(const t of set)if(t.s===2){const lim=set===tiles&&seeding?GROW*.8:GROW;t.t=Math.min(lim,t.t+dt);if(t.t>=GROW)t.s=3}}
+ helpers(dt);
+ if(run){const k=run.m[2],z=run.z,at=z&&Math.hypot(P.x-z[0],P.y-z[1])<(run.i<5?3.6:2.6);if(auto===1)run.au=1;if(!flt&&!fixing)run.t+=dt;
+  if(k==='drive'&&P.v>0)run.n+=moveD;
+  if(k==='turn')run.n+=Math.abs(tv*dt);
+  if(k==='stop'){if(!run.spawn&&run.t>4&&P.v>2){run.spawn=1;obs.push(O(P.x+Math.sin(P.a)*9,P.y-Math.cos(P.a)*9,1.2,1));say('🚨 장애물! 정지하세요')}else if(run.spawn&&Math.abs(P.v)<.3&&!hits)return finish(true)}
+  if(k==='multi'&&at){run.n++;run.z=[[-18,-18],[18,-18],[18,-18]][run.n-1]||null;if(run.z)say('✅ 통과! 다음 지점으로')}
+  if(k==='care'&&ACT.some(t=>t.s===3&&Math.abs(t.x-P.x)<1&&Math.abs(t.y-P.y)<1))return finish(false,'작물을 밟았습니다');
+  if((run.m[3]&&run.n>=run.m[3])||(k==='sit'&&at)||(k==='park'&&at&&Math.abs(P.v)<.3)||(at&&(k==='avoid'||k==='care'||(k==='auto'&&run.au))))return finish(true);
+  if(run.t>run.m[6])return finish(false,'시간 초과');
+  if(hits>=(run.i<5?6:3)||(k==='stop'&&hits))return finish(false,'충돌');
+  if(fuel<=0)return finish(false,'연료 부족')}
+}
+function helpers(dt){
+ const n=Math.max(0,S.land-1);while(HP.length<n)HP.push({x:-3+HP.length*3,y:12,a:0,tg:null,w:0});
+ if(run||(tool&&path.length>pi))return;
+ for(const h of HP){
+  if(h.w>0){h.w-=dt;continue}
+  const need=t=>t.s===3?3:t.s===1?2:(t.s===0||t.s===4)?1:0;
+  if(!h.tg||!need(h.tg)){h.tg=null;let best=1e9;for(const t of ACT){if(!need(t)||HP.some(o=>o!==h&&o.tg===t))continue;const sc=Math.hypot(t.x-h.x,t.y-h.y)-need(t)*4;if(sc<best){best=sc;h.tg=t}}}
+  const t=h.tg;if(!t)continue;
+  const dx=t.x-h.x,dy=t.y-h.y,d=Math.hypot(dx,dy);
+  if(d<.7){const nd=need(t);if(nd===3){t.s=4;S.crop++;S.coin+=3;pop(t.x,t.y,'+3💰');puff(t.x,t.y,2,'#f0c530',2,.6)}else if(nd===2){t.s=2;t.t=0;S.coin+=1}else{t.s=1;S.coin+=1;puff(t.x,t.y,1,'#6a4a2a',1.5,.6)}S.area++;h.tg=null;h.w=.35}
+  else{let da=Math.atan2(dx,-dy)-h.a;da=Math.atan2(Math.sin(da),Math.cos(da));h.a+=da*Math.min(1,dt*6);const sp=Math.abs(da)>.8?1.2:5;h.x+=Math.sin(h.a)*sp*dt;h.y-=Math.cos(h.a)*sp*dt}}}
+
+/* ---------- 화면 갱신(초당 약 8회) ---------- */
+const cache={};const set=(k,el,v,html)=>{if(cache[k]!==v){cache[k]=v;html?el.innerHTML=v:el.textContent=v}};
+const E={v1:$('v1'),v2:$('v2'),v3:$('v3'),hud:$('hud'),top:$('top'),at:$('at'),alert:$('alert'),fix:$('fix'),ct:$('ct'),ctm:$('ctm'),cd:$('cd'),bar:$('bar').firstChild,ai:$('ai'),aip:$('aip'),aic:$('aic')};
+const STEPS={detour:['감지','위험 분석','경로 재계산','조향·감속','작업 복귀'],stop:['감지','위험 분석','안전 정지','통과 대기','주행 재개']};
+function hud(now){
+ const k=flt&&flt.k,pct=fuel/stat(2)*100,f=n=>k===n;
+ set('v1',E.v1,(Math.abs(P.v)*3).toFixed(1));
+ set('v2',E.v2,f('gps')?'18%':Math.min(99,Math.round(93+S.up[3]*1.8+Math.sin(now/1300)*1.5))+'%');
+ set('v3',E.v3,pct.toFixed(0)+'%');
+ const c=E.hud.children;c[1].className=f('gps')?'b':'';c[2].className=f('fuel')?'b':pct<20?'w':'';
+ set('top',E.top,`<span><b>🚜 AI 자율농업</b> <b>서혜련</b> · Lv.${level()} · ${LAND[S.land]}</span><span>💰<b>${S.coin}</b> · XP ${S.xp} <span data-snd>${S.mute?'🔇':'🔊'}</span></span>`,1);
+ let t,l='';
+ if(flt){t=FT[k].t+(fixing?` · 조치 중 ${Math.round(fixT/flt.dur*100)}%`:'');l='b'}
+ else if(now<nu){t=nt;l='w'}
+ else t='✅ 시스템 정상 · '+(boot>0?'자가진단 중…':auto===1?(aiP?'AI: 감지→정지 대기':path[pi]&&path[pi].detour?'AI: 우회 주행':'AI 자율주행 중'):auto===2?'AI 일시정지':mode==='A'?'AI 모드 대기':'수동 운전');
+ set('at',E.at,t);if(cache.al!==l){cache.al=l;E.alert.className=l}
+ const fs=flt&&!fixing?'':'none';if(cache.fx!==fs){cache.fx=fs;E.fix.style.display=fs}if(flt)set('fxt',E.fix,FT[k].b);
+ // 카드
+ if(run){set('ct',E.ct,(run.sit!==undefined?'상황 '+(run.sit+1):'미션 '+(run.i+1))+'. '+run.m[0]);set('ctm',E.ctm,'⏱ '+Math.max(0,run.m[6]-run.t).toFixed(0)+'초');
+  let p=0;if(run.m[3]&&run.m[2]!=='sit')p=run.n/run.m[3];else if(run.z&&run.d0)p=1-Math.hypot(run.z[0]-P.x,run.z[1]-P.y)/run.d0;
+  E.bar.style.width=Math.round(clamp(p,0,1)*100)+'%';
+  set('cd',E.cd,(now<sayT?sayTxt:guide()))}
+ else{set('ct',E.ct,'🌾 자유 주행');set('ctm',E.ctm,HP.length?'🤖 보조 '+HP.length+'대 작업 중':'');E.bar.style.width='0';set('cd',E.cd,now<sayT?sayTxt:mode==='A'?'AI 모드: 땅을 탭해 경유지를 찍고 ▶자동주행':'아래 [🎯미션]에서 임무를 시작해 보세요')}
+ // AI 판단 패널
+ const on=ai.on?'block':'none';if(cache.ai!==on){cache.ai=on;E.ai.style.display=on}
+ if(ai.on){set('aip',E.aip,'🧠 AI 판단 · '+ai.sub);const S5=STEPS[ai.kind];set('aic',E.aic,S5.map((s,i)=>`<em class="${ai.st===i+1?'on':ai.st>i+1?'dn':''}">${i+1}.${s}</em>`).join(''),1)}
+ if(wait3&&!run&&!isOpen()&&needCount(3)>0&&!taskOn()){wait3=0;sfx('ready');show('<h3>🌾 작물이 익었어요!</h3><p>지금 수확을 시작할까요?</p>',[['🌾 예, 수확 시작',()=>beginTask(3)],['나중에',()=>{}]])}
+ // 첫 미션 안내 화살표
+ const ar=$('arw'),tg=run&&run.i===0&&!S.stars[0]&&!isOpen()?(!engine?'go':mode==='M'?'joy':'bm'):'';
+ if(!tg){if(cache.ar!==''){cache.ar='';ar.style.display='none'}}
+ else{const r=$(tg).getBoundingClientRect(),R=root.getBoundingClientRect(),l=Math.round(r.left-R.left+r.width/2-16),t=Math.round(r.top-R.top-36),k=tg+l+'|'+t;if(cache.ar!==k){cache.ar=k;ar.style.cssText='display:block;left:'+l+'px;top:'+t+'px'}}
+ // 조작 안내 강조
+ const need=run&&engine?(['drive','turn','stop','park','avoid','care','multi'].includes(run.m[2])?(mode==='M'?'joy':'bm'):['auto','till','seed','harv','spray'].includes(run.m[2])?(mode==='A'?'ab':'bm'):''):'';
+ for(const id of['joy','ab','bm'])$(id).classList.toggle('hint',id===need);
+ $('ab').textContent=auto===1?'⏸ 일시정지':auto===2?'▶ 재개':'▶ 자동주행';
+ $('go').style.display=engine?'none':'';
+}
+/* ---------- 메인 루프 ---------- */
+let last=performance.now(),frames=0,ft=last,bad=0,hudT=0,miniT=0,vis=true,errN=0;
+function degrade(){if(dpr>1)dpr=1;else if(!low){low=1;S.low=1}else if(dpr>.75)dpr=.75;else return;size()}
+function loop(now){
+ requestAnimationFrame(loop);
+ if(!vis||document.hidden){last=now;ft=now;frames=0;return}
+ if(low&&now-last<30)return;
+ const dt=Math.min(.05,(now-last)/1000);last=now;
+ try{if(!isOpen()){step(dt);draw(dt,now)}}catch(e){if(errN++<3)say('오류가 발생했습니다. 새로고침해 주세요: '+e.message)}
+ frames++;
+ if(now-ft>2500){const fps=frames*1000/(now-ft);if(fps<(low?22:38)&&!isOpen())bad++;else bad=0;if(bad>=2){bad=0;degrade()}frames=0;ft=now;save()}
+ if(now-hudT>120){hudT=now;try{hud(now)}catch(e){}}
+ if(now-miniT>160&&!isOpen()){miniT=now;drawMini()}
+}
+if(window.IntersectionObserver)new IntersectionObserver(es=>{vis=es[0].isIntersecting;last=performance.now()},{threshold:0}).observe(stage);
+const save=()=>{S.pos=[P.x,P.y,P.a];try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}};
+addEventListener('pagehide',save);
+ui();say('시동을 켜고, 아래 [🎯 미션]에서 첫 미션을 시작하세요');
+requestAnimationFrame(loop);
+Object.keys(S.stars).length?menu(0):welcome();
+})();
+</script>
+</div>
