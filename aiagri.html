@@ -1,0 +1,848 @@
+<!DOCTYPE html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+body{font-family:"Malgun Gothic",sans-serif;max-width:900px;margin:auto;padding:10px}
+.view{position:relative}
+#cv{display:block;width:100%;aspect-ratio:5/3;border-radius:12px}
+#hud{display:none;position:absolute;inset:0;pointer-events:none;color:#fff;text-shadow:0 0 4px #000}
+#hudt{position:absolute;left:10px;top:10px}
+#hudr{position:absolute;right:10px;top:10px}
+#hudbar{display:none;position:absolute;left:25%;right:25%;bottom:45%;height:10px;background:#0008}
+#hud.heal #hudbar{display:block}
+#hudbar i{display:block;width:0;height:100%;background:#4ade80}
+.credit{position:absolute;left:8px;bottom:8px;font-size:11px;color:#fff;text-shadow:0 0 4px #000}
+.wm{position:absolute;right:8px;bottom:8px;color:#fff8;font-size:12px}
+.bar{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0}
+button{padding:8px 12px;cursor:pointer}
+button.next{outline:3px solid #f59e0b}
+.hint{font-size:13px;color:#666}
+#sat{width:100%}
+</style>
+<main>
+<h1>AI 미래 농업 통합 관제센터</h1>
+<div class="view"><canvas id="cv" aria-label="3D 농장"></canvas>
+<div id="hud"><span id="hudt"></span><span id="hudr"></span><div id="hudbar"><i></i></div></div>
+
+<div class="credit">프로젝트 기획&middot;시스템 설계: 서혜련<br />프로그램 개발: 서혜련 (전체 구현)<br />최초 공개 2026.12.14 &middot; v1.0</div>
+<span class="wm">seo hye ryeon</span></div>
+<p id="msg" aria-live="polite" data-ke-size="size16">① 밭갈기 ② 씨앗 구매 ③ 파종 ④ 드론으로 이상 구역 치료 ⑤ 수확 ⑥ 판매 순서로 진행하세요.</p>
+<h2 data-ke-size="size26">④ 드론 탐험 (방향키 또는 버튼, 치료는 스페이스)</h2>
+<div class="bar"><button data-k="ArrowLeft">◀ 왼쪽</button><button data-k="ArrowUp">▲ 위</button> <button data-k="ArrowDown">▼ 아래</button><button data-k="ArrowRight">▶ 오른쪽</button> <button id="treat">치료하기</button> <button id="fpv">👁 드론 1인칭 시점</button></div>
+<div id="ctl" class="hint">&nbsp;</div>
+<div id="radar">&nbsp;</div>
+<div id="stat">&nbsp;</div>
+<div id="stock">&nbsp;</div>
+<div id="seeds">&nbsp;</div>
+<div id="afford" class="hint">&nbsp;</div>
+<h2 data-ke-size="size26">작업 지휘 (트랙터 자율주행)</h2>
+<div class="bar"><label>작물<select id="crop"></select></label> <button id="plow">① 밭갈기</button></div>
+<div class="bar"><label>씨앗 수량 <input id="qty" max="60" min="1" type="number" value="10" /></label> <button id="buyseed">② 씨앗 구매</button> <button id="seed">③ 파종</button> <button id="harvest">⑤ 수확</button><button id="sell">⑥ 판매</button></div>
+<h2 data-ke-size="size26">🌾🥕🍓 혼합 파종 (비율 %)</h2>
+<div class="bar"><label>밀 <input id="r0" max="100" min="0" type="number" value="50" /></label> <label>당근 <input id="r1" max="100" min="0" type="number" value="0" /></label> <label>딸기 <input id="r2" max="100" min="0" type="number" value="50" /></label> <button id="mix">비율대로 씨앗 구매 + 파종</button></div>
+<div class="hint">밭갈기 된 빈 칸에만 심어요. 합계가 100보다 작으면 남은 칸은 나중에 심을 수 있습니다.</div>
+<h2 data-ke-size="size26">🛰 위성 관제 지도</h2>
+<canvas id="sat" style="aspect-ratio: 5/3; max-width: 400px;" width="400" height="240" aria-label="위성 지도"></canvas>
+<div id="satinfo" class="hint">&nbsp;</div>
+<div class="hint">갈색: 밭 &middot; 초록: 자라는 중 &middot; 작물색: 수확 가능 &middot; 빨강: 발견한 이상 &middot; 파랑 점: 드론 &middot; 흰 점: 농기계와 로봇</div>
+<h2 data-ke-size="size26">🤖 로봇 수확</h2>
+<div class="bar"><button id="robot">로봇 수확 시작 (2대)</button></div>
+<h2 data-ke-size="size26">🚚 농산물 유통</h2>
+<div id="market">&nbsp;</div>
+<div id="order">&nbsp;</div>
+<div class="hint">납품 조건: ① 창고 수량이 주문 수량 이상 ② 트럭 대기 중. 시세 ▲일 때가 유리하고, &lsquo;판매&rsquo;보다 먼저 납품하세요.</div>
+<div id="guide" style="font-weight: bold;" aria-live="polite">&nbsp;</div>
+<div class="bar"><button id="ship">주문 납품</button><progress id="truck" value="0" max="1"></progress></div>
+<h2 data-ke-size="size26">농장 투자</h2>
+<div class="bar"><button id="expand">농지 10칸 확장 (1500원)</button> <button id="buy">트랙터 추가 (1000원)</button> <button id="reset">처음부터</button></div>
+<h2 data-ke-size="size26">수익 계산기</h2>
+<div class="bar"><label>농지 칸 수 <input id="n" max="10000" min="1" type="number" value="30" /></label> <label>작물<select id="ccrop"></select></label> <button id="calc">계산하기</button></div>
+<div id="out" style="overflow-x: auto;">칸 수와 작물을 고르고 &lsquo;계산하기&rsquo;를 누르세요.</div>
+<footer>Creator: Seo Hye Ryeon<br />&copy; 2026 Seo Hye Ryeon. All rights reserved.</footer></main>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+(function(){
+"use strict";
+var $=function(id){return document.getElementById(id);};
+if(!window.THREE){$("msg").textContent="3D 라이브러리를 불러오지 못했습니다. 인터넷 연결을 확인하고 새로고침하세요.";return;}
+var T=THREE,cv=$("cv");
+var CROPS=[{n:"밀",cost:5,price:8,time:25,color:"#e8c547"},
+  {n:"당근",cost:10,price:15,time:35,color:"#f08a24"},
+  {n:"딸기",cost:30,price:45,time:50,color:"#e0414f"}];
+CROPS.forEach(function(c,i){
+  var o=document.createElement("option");o.value=i;
+  o.textContent=c.n+" (씨앗 1개 "+c.cost+"원, 수확물 1개 "+c.price+"원)";$("crop").appendChild(o);
+});
+function col(h){return new T.Color(h).convertSRGBToLinear();}
+function rnd(a,b){return a+Math.random()*(b-a);}
+function wrap(a){while(a>Math.PI)a-=2*Math.PI;while(a<-Math.PI)a+=2*Math.PI;return a;}
+
+/* ================= 렌더러 / 품질 ================= */
+var renderer;
+try{renderer=new T.WebGLRenderer({canvas:cv,antialias:false,powerPreference:"low-power"});}
+catch(e){$("msg").textContent="이 기기에서는 3D 그래픽을 사용할 수 없습니다.";return;}
+renderer.outputEncoding=T.sRGBEncoding;
+renderer.toneMapping=T.ACESFilmicToneMapping;renderer.toneMappingExposure=1.0;
+renderer.shadowMap.enabled=false;renderer.setPixelRatio(0.75);
+var coarse=!!(window.matchMedia&&matchMedia("(pointer:coarse)").matches);
+var quality=0;
+
+var scene=new T.Scene();scene.background=new T.Color("#c7def0");
+scene.fog=new T.Fog(0xc7def0,24,80);
+var cam=new T.PerspectiveCamera(40,5/3,0.1,400);cam.position.set(0,9.5,8.5);cam.lookAt(0,0,0.2);
+
+/* ---- 하늘 + 환경광(반사) ---- */
+var skyMat=new T.ShaderMaterial({side:T.BackSide,depthWrite:false,fog:false,
+  vertexShader:"varying vec3 vP;void main(){vP=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);}",
+  fragmentShader:"varying vec3 vP;void main(){vec3 d=normalize(vP);float h=d.y;vec3 top=vec3(0.26,0.52,0.9),hor=vec3(0.78,0.88,0.96),bot=vec3(0.6,0.7,0.55);vec3 c=h>0.0?mix(hor,top,pow(h,0.5)):mix(hor,bot,pow(-h,0.4));vec3 sd=normalize(vec3(6.0,11.0,5.0));float g=max(dot(d,sd),0.0);c+=vec3(1.0,0.85,0.55)*(pow(g,220.0)*1.6+pow(g,10.0)*0.18);gl_FragColor=vec4(c,1.0);}"});
+var skyGeo=new T.SphereGeometry(250,24,14);
+var sky=new T.Mesh(skyGeo,skyMat);sky.renderOrder=-1;sky.frustumCulled=false;scene.add(sky);
+try{
+  var pm=new T.PMREMGenerator(renderer),es=new T.Scene();es.add(new T.Mesh(skyGeo,skyMat));
+  scene.environment=pm.fromScene(es,0.02).texture;pm.dispose();
+}catch(e){}
+
+/* ---- 조명 ---- */
+scene.add(new T.HemisphereLight(0xcfe4ff,0x5a5030,0.35));
+var sun=new T.DirectionalLight(0xfff0d8,2.6);sun.position.set(6,11,5);scene.add(sun);
+(function(){var s=sun.shadow.camera;s.left=-9;s.right=9;s.top=7;s.bottom=-7;s.near=1;s.far=32;
+  sun.shadow.bias=-0.0004;sun.shadow.normalBias=0.03;sun.shadow.mapSize.set(2048,2048);})();
+
+/* ================= 재질 / 텍스처 (코드로 생성 → 파일 다운로드 없음) ================= */
+var maxAni=Math.min(4,renderer.capabilities.getMaxAnisotropy());
+function ctex(draw,rep,size){
+  var c=document.createElement("canvas");c.width=c.height=size||128;
+  draw(c.getContext("2d"),c.width);
+  var t=new T.CanvasTexture(c);t.wrapS=t.wrapT=T.RepeatWrapping;t.repeat.set(rep||1,rep||1);
+  t.encoding=T.sRGBEncoding;t.anisotropy=maxAni;return t;
+}
+function grassDraw(x,s){
+  x.fillStyle="#5e8d37";x.fillRect(0,0,s,s);var cs=["#4f7f2e","#6fa042","#82b24f","#46722a"];
+  for(var i=0;i<s*4;i++){x.strokeStyle=cs[i%4];x.globalAlpha=rnd(.3,.8);x.lineWidth=rnd(.8,1.8);
+    var px=rnd(0,s),py=rnd(0,s);x.beginPath();x.moveTo(px,py);x.lineTo(px+rnd(-3,3),py-rnd(3,9));x.stroke();}
+  x.globalAlpha=1;
+}
+function soilDraw(base,cols){return function(x,s){
+  x.fillStyle=base;x.fillRect(0,0,s,s);
+  for(var i=0;i<s*9;i++){x.fillStyle=cols[i%cols.length];x.globalAlpha=rnd(.25,.7);
+    x.beginPath();x.arc(rnd(0,s),rnd(0,s),rnd(.6,2.6),0,6.3);x.fill();}
+  x.globalAlpha=1;};}
+var tGrass=ctex(grassDraw,160,256);
+var tGrassT=ctex(grassDraw,1,128);
+var tDry=ctex(soilDraw("#8a6840",["#6e4f2e","#a07a4c","#5b3f25","#b58f5e"]),1,128);
+var tWet=ctex(soilDraw("#5a3f28",["#47301d","#6b4b30","#3b2816","#7a5a3a"]),1,128);
+var tClosed=ctex(soilDraw("#6f7c5f",["#5f6c50","#808d6f","#566247"]),1,128);
+function std(o){return new T.MeshStandardMaterial(o);}
+function vcm(r,m,o){o=o||{};o.vertexColors=true;o.roughness=r;o.metalness=m;return std(o);}
+var mPaint=vcm(.32,.55),mDark=vcm(.85,.15),mRough=vcm(.92,0),mMetal=vcm(.3,.85),mGloss=vcm(.25,.1);
+var mGlass=std({color:col("#a8d8ee"),roughness:.05,metalness:.3,transparent:true,opacity:.3,depthWrite:false});
+var mLight=new T.MeshBasicMaterial({vertexColors:true});
+var mGround=std({map:tGrass,bumpMap:tGrass,bumpScale:.6,roughness:1});
+var mTileGrass=std({map:tGrassT,roughness:1});
+var mTileDry=std({map:tDry,bumpMap:tDry,bumpScale:1.4,roughness:1});
+var mTileWet=std({map:tWet,bumpMap:tWet,bumpScale:1.4,roughness:.72});
+var mTileClosed=std({map:tClosed,roughness:1});
+var mMold=std({color:col("#2d2a14"),roughness:1,transparent:true,opacity:.78,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-2});
+
+/* ================= 지오메트리 병합 도우미 (그리는 횟수를 줄여 가볍게) ================= */
+var _q=new T.Quaternion(),_e=new T.Euler(),_p=new T.Vector3(),_s=new T.Vector3(1,1,1);
+function tf(x,y,z,rx,ry,rz,sx,sy,sz){
+  _e.set(rx||0,ry||0,rz||0);_q.setFromEuler(_e);_p.set(x||0,y||0,z||0);_s.set(sx||1,sy||1,sz||1);
+  return new T.Matrix4().compose(_p,_q,_s);
+}
+function Merger(){this.p=[];this.n=[];this.c=[];}
+Merger.prototype.add=function(g,m,hex,k){
+  var cc=hex.isColor?hex.clone():col(hex);if(k)cc.multiplyScalar(k);
+  var q=g.index?g.toNonIndexed():g.clone();q.applyMatrix4(m);
+  var P=q.attributes.position.array,N=q.attributes.normal.array,i;
+  for(i=0;i<P.length;i++){this.p.push(P[i]);this.n.push(N[i]);}
+  for(i=0;i<P.length/3;i++)this.c.push(cc.r,cc.g,cc.b);
+  q.dispose();return this;
+};
+Merger.prototype.box=function(w,h,d,hex,x,y,z,rx,ry,rz,k){return this.add(new T.BoxGeometry(w,h,d),tf(x,y,z,rx,ry,rz),hex,k);};
+Merger.prototype.cyl=function(rt,rb,h,seg,hex,x,y,z,rx,ry,rz,k){return this.add(new T.CylinderGeometry(rt,rb,h,seg),tf(x,y,z,rx,ry,rz),hex,k);};
+Merger.prototype.cone=function(r,h,seg,hex,x,y,z,rx,ry,rz,k){return this.add(new T.ConeGeometry(r,h,seg),tf(x,y,z,rx,ry,rz),hex,k);};
+Merger.prototype.sph=function(r,hex,x,y,z,sx,sy,sz,k,rx,ry,rz){return this.add(new T.SphereGeometry(r,10,8),tf(x,y,z,rx,ry,rz,sx,sy,sz),hex,k);};
+Merger.prototype.geometry=function(){
+  var g=new T.BufferGeometry();
+  g.setAttribute("position",new T.Float32BufferAttribute(this.p,3));
+  g.setAttribute("normal",new T.Float32BufferAttribute(this.n,3));
+  g.setAttribute("color",new T.Float32BufferAttribute(this.c,3));return g;
+};
+Merger.prototype.mesh=function(material,shadow){
+  var m=new T.Mesh(this.geometry(),material);m.castShadow=!!shadow;m.receiveShadow=true;return m;
+};
+
+/* ================= 주변 풍경 ================= */
+var ground=new T.Mesh(new T.PlaneGeometry(400,400),mGround);
+ground.rotation.x=-Math.PI/2;ground.position.y=-0.14;ground.receiveShadow=true;scene.add(ground);
+
+/* 헛간 + 사일로 */
+(function(){
+  var W=new Merger(),M=new Merger();
+  W.box(1.5,.8,1.0,"#a8362a",0,.26,0);
+  var sh=new T.Shape();sh.moveTo(-.75,0);sh.lineTo(.75,0);sh.lineTo(0,.513);
+  W.add(new T.ExtrudeGeometry(sh,{depth:1.0,bevelEnabled:false}),tf(0,.66,-.5),"#a8362a");
+  W.box(.95,.05,1.14,"#4a3a34",-.375,.9165,0,0,0,.6);W.box(.95,.05,1.14,"#4a3a34",.375,.9165,0,0,0,-.6);
+  W.box(.44,.52,.02,"#f1ece4",0,.13,.51);W.box(.5,.03,.025,"#f1ece4",0,.4,.52);
+  W.box(.02,.6,.02,"#8a3a2a",0,.13,.525,0,0,.7);W.box(.02,.6,.02,"#8a3a2a",0,.13,.525,0,0,-.7);
+  W.box(.15,.15,.02,"#2a2f38",0,.82,.51);W.box(.19,.02,.025,"#f1ece4",0,.9,.52);
+  W.box(.04,.82,.04,"#f1ece4",-.74,.26,.5);W.box(.04,.82,.04,"#f1ece4",.74,.26,.5);
+  var b=W.mesh(mRough,true);b.position.set(-6.7,0,-3.5);scene.add(b);
+  M.cyl(.34,.34,1.6,18,"#cfd4d8",0,.66,0);M.sph(.34,"#b5bcc2",0,1.46,0,1,.8,1);
+  [.0,.4,.8,1.2].forEach(function(y){M.cyl(.345,.345,.02,18,"#8f979e",0,y,0);});
+  var s=M.mesh(mMetal,true);s.position.set(-5.5,0,-3.8);scene.add(s);
+})();
+/* 나무 */
+(function(){
+  var Tr=new Merger(),i;
+  for(i=0;i<9;i++){
+    var x=-3.5+i*1.35+rnd(-.3,.3),z=-4.7+rnd(-.5,.4),sc=rnd(.85,1.35);
+    Tr.cyl(.05*sc,.075*sc,.45*sc,7,"#5a3d2b",x,.1*sc,z);
+    if(i%3===2){Tr.add(new T.IcosahedronGeometry(.42*sc,0),tf(x,.62*sc,z),"#4c9a3c",rnd(.85,1.1));
+      Tr.add(new T.IcosahedronGeometry(.3*sc,0),tf(x+.22*sc,.5*sc,z+.1),"#5aa844",rnd(.85,1.1));}
+    else{Tr.cone(.34*sc,.55*sc,8,"#2f6e3a",x,.5*sc,z,0,0,0,rnd(.85,1.1));Tr.cone(.28*sc,.5*sc,8,"#2a6034",x,.82*sc,z);Tr.cone(.2*sc,.45*sc,8,"#35793f",x,1.1*sc,z);}
+  }
+  [[6.9,-1.4],[7.3,1.2],[-7.6,2.4]].forEach(function(p){
+    Tr.cyl(.06,.09,.5,7,"#5a3d2b",p[0],.12,p[1]);Tr.add(new T.IcosahedronGeometry(.5,0),tf(p[0],.7,p[1]),"#4c9a3c");
+    Tr.add(new T.IcosahedronGeometry(.34,0),tf(p[0]+.3,.55,p[1]+.1),"#5aa844");});
+  scene.add(Tr.mesh(mRough,true));
+})();
+/* 울타리 + 건초더미 */
+(function(){
+  var F=new Merger(),i,wood="#6b4a30";
+  function run(x0,z0,x1,z1){
+    var n=Math.round(Math.hypot(x1-x0,z1-z0)),a=Math.atan2(z1-z0,x1-x0);
+    for(i=0;i<=n;i++)F.box(.07,.36,.07,wood,x0+(x1-x0)*i/n,.04,z0+(z1-z0)*i/n);
+    var mx=(x0+x1)/2,mz=(z0+z1)/2,L=Math.hypot(x1-x0,z1-z0);
+    F.box(L,.04,.03,wood,mx,.14,mz,0,-a,0);F.box(L,.04,.03,wood,mx,.03,mz,0,-a,0);
+  }
+  run(-5.2,-3.45,5.6,-3.45);run(5.6,-3.45,5.6,3.45);run(5.6,3.45,-5.2,3.45);
+  [[-7.2,.0,-2.5],[-6.7,.0,-2.35],[-6.95,.24,-2.45]].forEach(function(p){F.cyl(.15,.15,.28,14,"#d9b84a",p[0],p[1],p[2],Math.PI/2,0,0.1);F.cyl(.152,.152,.02,14,"#b8962e",p[0],p[1],p[2]+.14,Math.PI/2,0,0.1);});
+  scene.add(F.mesh(mRough,true));
+})();
+/* 풀 (인스턴스 1번 그리기) */
+var grass=(function(){
+  var N=1100,g=new T.ConeGeometry(.04,.22,3);g.translate(0,.11,0);
+  var im=new T.InstancedMesh(g,std({roughness:1,metalness:0}),N),d=new T.Object3D(),cs=["#4f8a2e","#659c38","#7bb04a","#43762a","#8fb85a"],i=0,tries=0;
+  while(i<N&&tries++<6000){
+    var x=rnd(-14,14),z=rnd(-11,9);
+    if(Math.abs(x)<5.9&&Math.abs(z)<3.9)continue;
+    if(x<-4.8&&x>-8&&z<-2&&z>-4.4)continue;
+    d.position.set(x,-.14,z);d.rotation.set(rnd(-.2,.2),rnd(0,6.3),rnd(-.2,.2));d.scale.set(rnd(.8,1.5),rnd(.7,1.8),rnd(.8,1.5));d.updateMatrix();
+    im.setMatrixAt(i,d.matrix);im.setColorAt(i,col(cs[i%cs.length]));i++;
+  }
+  im.count=i;im.receiveShadow=true;scene.add(im);return im;
+})();
+/* 먼 언덕 + 구름 */
+(function(){
+  var H=new Merger(),i;
+  for(i=0;i<14;i++){var a=i/14*6.283+rnd(-.1,.1),r=rnd(90,120);
+    H.add(new T.SphereGeometry(1,12,8),tf(Math.cos(a)*r,-2,Math.sin(a)*r,0,0,0,rnd(22,40),rnd(6,12),rnd(18,30)),i%2?"#6f9a5a":"#5f8a52");}
+  scene.add(H.mesh(std({vertexColors:true,roughness:1}),false));
+})();
+var clouds=[];
+(function(){
+  var cm=new T.MeshBasicMaterial({vertexColors:true,fog:false,transparent:true,opacity:.92}),i,j;
+  for(i=0;i<7;i++){
+    var C=new Merger();
+    for(j=0;j<6;j++)C.sph(rnd(2.5,5),"#ffffff",rnd(-6,6),rnd(-.8,1),rnd(-3,3),1,.55,1);
+    var m=C.mesh(cm,false);var a=rnd(0,6.283),r=rnd(55,85);
+    m.position.set(Math.cos(a)*r,rnd(9,15),Math.sin(a)*r);scene.add(m);clouds.push(m);
+  }
+})();
+
+/* ================= 작물 모델 (칸당 병합 1개) ================= */
+function wheatSpot(P,F,ox,oz){
+  for(var j=0;j<6;j++){
+    var a=j/6*6.283+rnd(0,.5),r=rnd(.02,.075),lean=rnd(.05,.2),h=rnd(.34,.44);
+    var bx=ox+Math.cos(a)*r,bz=oz+Math.sin(a)*r,sn=Math.sin(lean),cs=Math.cos(lean);
+    var cx=bx+Math.cos(a)*sn*h/2,cy=cs*h/2,cz=bz+Math.sin(a)*sn*h/2,rx=lean*Math.sin(a),rz=-lean*Math.cos(a);
+    P.cyl(.006,.01,h,5,"#86b043",cx,cy,cz,rx,0,rz,rnd(.85,1.1));
+    P.box(.016,.17,.003,"#7ea63c",bx,.1,bz,rx*2.2,a,rz*2.2);
+    var tx=bx+Math.cos(a)*sn*h,tz=bz+Math.sin(a)*sn*h,ty=cs*h;
+    F.cyl(.0075,.0115,h,5,"#cfa43c",cx,cy,cz,rx,0,rz);
+    F.sph(.02,"#e3b64a",tx,ty+.03,tz,1,3.2,1,rnd(.9,1.1));
+    F.cone(.004,.08,4,"#e8c866",tx,ty+.1,tz);
+  }
+}
+function carrotSpot(P,F,ox,oz){
+  for(var j=0;j<7;j++){
+    var a=j/7*6.283+rnd(0,.3),lean=rnd(.5,.9),h=rnd(.22,.3);
+    var cx=ox+Math.cos(a)*Math.sin(lean)*h/2,cz=oz+Math.sin(a)*Math.sin(lean)*h/2,cy=.02+Math.cos(lean)*h/2;
+    P.add(new T.ConeGeometry(.022,h,4),tf(cx,cy,cz,Math.sin(a)*lean,0,-Math.cos(a)*lean,1,1,.35),"#4fa63e",rnd(.8,1.15));
+    P.add(new T.ConeGeometry(.013,h*.5,4),tf(cx*1.4-ox*.4,cy+.07,cz*1.4-oz*.4,Math.sin(a)*lean*1.3,0,-Math.cos(a)*lean*1.3,1,1,.35),"#5cb849",rnd(.85,1.1));
+  }
+  P.sph(.03,"#3e8a34",ox,.03,oz,1,.6,1);
+  F.sph(.058,"#f08a24",ox,.02,oz,1,.55,1);F.cone(.03,.05,6,"#d9751a",ox,-.01,oz,Math.PI);
+}
+function berrySpot(P,F,ox,oz){
+  for(var j=0;j<6;j++){
+    var a=j/6*6.283+rnd(0,.4),r=rnd(.04,.07);
+    P.sph(.075,j%2?"#2f8a3a":"#3a9a44",ox+Math.cos(a)*r,.09+rnd(0,.05),oz+Math.sin(a)*r,1,.22,.8,1,0,-a,rnd(.15,.4));
+  }
+  P.sph(.014,"#ffffff",ox,.17,oz);
+  for(j=0;j<3;j++){var b=j/3*6.283+rnd(0,1),x=ox+Math.cos(b)*.08,z=oz+Math.sin(b)*.08;
+    F.sph(.034,"#d8283a",x,.05,z,1,1.25,1);F.cone(.025,.03,5,"#3a9a3a",x,.098,z);}
+}
+var plantGeo=[],fruitGeo=[];
+[wheatSpot,carrotSpot,berrySpot].forEach(function(fn){
+  var P=new Merger(),F=new Merger();
+  [[-.22,-.22],[.22,-.22],[-.22,.22],[.22,.22]].forEach(function(s){fn(P,F,s[0],s[1]);});
+  plantGeo.push(P.geometry());fruitGeo.push(F.geometry());
+});
+/* 병든 작물 셰이더: uSick(0~1) → 누렇게 시들고 · 검은 반점 · 축 처짐 (칸마다 uniform 하나만 바꿔 가볍게) */
+function plantMat(){
+  var m=std({vertexColors:true,roughness:.8,metalness:0,side:T.DoubleSide}),u={value:0};m.userData.u=u;
+  m.onBeforeCompile=function(sh){
+    sh.uniforms.uSick=u;
+    sh.vertexShader=sh.vertexShader
+      .replace("#include <common>","#include <common>\nuniform float uSick;")
+      .replace("#include <begin_vertex>","#include <begin_vertex>\ntransformed.x+=uSick*position.y*position.y*2.4;transformed.y-=uSick*position.y*position.y*0.6;")
+      .replace("#include <color_vertex>","#include <color_vertex>\n#ifdef USE_COLOR\nfloat sp=step(0.74,fract(sin(dot(position*57.0,vec3(12.9898,78.233,37.719)))*43758.5453));vec3 sc=mix(vec3(0.42,0.32,0.07),vec3(0.62,0.46,0.1)*(0.4+vColor.rgb),0.5);vColor.rgb=mix(vColor.rgb,mix(sc,vec3(0.06,0.04,0.015),sp),uSick);\n#endif");
+  };
+  m.customProgramCacheKey=function(){return "plantSick";};
+  return m;
+}
+/* 벌레(딱정벌레 3마리) */
+var bugG=(function(){
+  var m=new Merger();
+  [[.2,.03,.14,.6],[-.18,.03,-.2,2.2],[.04,.03,-.04,4.1]].forEach(function(b){
+    var c=Math.cos(b[3]),s=Math.sin(b[3]);
+    function P(lx,ly,lz){return [b[0]+lx*c+lz*s,b[1]+ly,b[2]-lx*s+lz*c];}
+    var p=P(0,0,0);m.sph(.045,"#3a1d10",p[0],p[1],p[2],1,.6,1.5,1,0,b[3],0);
+    p=P(0,.012,.075);m.sph(.028,"#140a06",p[0],p[1],p[2],1,.9,1,1,0,b[3],0);
+    p=P(.02,.03,0);m.sph(.016,"#e0414f",p[0],p[1],p[2],1,.4,1,1,0,b[3],0);
+    p=P(-.02,.03,-.015);m.sph(.014,"#e0414f",p[0],p[1],p[2],1,.4,1,1,0,b[3],0);
+    for(var k=0;k<3;k++){p=P(0,-.005,-.03+k*.035);m.box(.115,.005,.005,"#140a06",p[0],p[1],p[2],0,b[3],.18);}
+    [-1,1].forEach(function(sg){p=P(sg*.012,.025,.105);m.cyl(.0025,.0025,.05,4,"#140a06",p[0],p[1],p[2],.9,b[3],sg*.3);});
+  });
+  return m.geometry();
+})();
+var ridgeG=(function(){var m=new Merger();[-.25,0,.25].forEach(function(z){m.cyl(.075,.075,.88,10,"#5a3d26",0,.005,z,0,0,Math.PI/2,1);});
+  var g=m.geometry();return g;})();
+var moldG=new T.CircleGeometry(.4,16);moldG.rotateX(-Math.PI/2);
+var soilBox=new T.BoxGeometry(0.95,0.14,0.95);
+var warnOct=new T.OctahedronGeometry(.13),warnRing=new T.TorusGeometry(.32,.015,6,28);
+var mWarn=new T.MeshBasicMaterial({color:col("#ff3030"),fog:false}),mWarnR=new T.MeshBasicMaterial({color:col("#ff3030"),transparent:true,opacity:.75,fog:false});
+var tiles=[];
+for(var ti=0;ti<60;ti++){
+  var g=new T.Group();g.position.set(ti%10-4.5,0,Math.floor(ti/10)-2.5);scene.add(g);
+  var v={crop:-1,sv:0};
+  v.ground=new T.Mesh(soilBox,mTileGrass);v.ground.position.y=-.07;v.ground.receiveShadow=true;g.add(v.ground);
+  v.ridges=new T.Mesh(ridgeG,mRough);v.ridges.receiveShadow=true;v.ridges.visible=false;g.add(v.ridges);
+  v.pm=plantMat();
+  v.plants=new T.Mesh(plantGeo[0],v.pm);v.plants.receiveShadow=true;v.plants.visible=false;g.add(v.plants);
+  v.fruits=new T.Mesh(fruitGeo[0],v.pm);v.fruits.receiveShadow=true;v.fruits.visible=false;g.add(v.fruits);
+  v.mold=new T.Mesh(moldG,mMold);v.mold.position.y=.012;v.mold.visible=false;g.add(v.mold);
+  v.bug=new T.Mesh(bugG,mGloss);v.bug.visible=false;g.add(v.bug);
+  v.warn=new T.Group();v.warn.visible=false;g.add(v.warn);
+  v.wo=new T.Mesh(warnOct,mWarn);v.warn.add(v.wo);
+  v.wr=new T.Mesh(warnRing,mWarnR);v.wr.rotation.x=Math.PI/2;v.wr.position.y=.03;v.warn.add(v.wr);
+  tiles.push(v);
+}
+
+/* ================= 트랙터 (부품 단위 모델 + 작업기) ================= */
+function fenderGeo(R,w){var g=new T.CylinderGeometry(R,R,w,14,1,true,0,Math.PI);g.rotateX(Math.PI/2);g.rotateZ(Math.PI/2);return g;}
+function wheel(R,tube,wd,lugs,rimR,rimCol){
+  var g=new T.Group(),tire=new Merger(),rim=new Merger(),i;
+  tire.add(new T.TorusGeometry(R-tube,tube,10,24),tf(0,0,0),"#1a1a1a");
+  for(i=0;i<lugs;i++){var a=i/lugs*6.283;tire.box(tube*.7,R*.22,wd*.9,"#121212",Math.cos(a)*(R+.004),Math.sin(a)*(R+.004),0,0,0,a);}
+  rim.cyl(rimR,rimR,wd*.95,18,rimCol,0,0,0,Math.PI/2);
+  rim.cyl(rimR*.33,rimR*.33,wd*1.08,10,"#2a2a2a",0,0,0,Math.PI/2);
+  for(i=0;i<6;i++){var b=i/6*6.283;rim.cyl(rimR*.07,rimR*.07,wd*1.04,5,"#222",Math.cos(b)*rimR*.62,Math.sin(b)*rimR*.62,0,Math.PI/2);}
+  g.add(tire.mesh(mDark,true),rim.mesh(mPaint,true));return g;
+}
+function buildTractor(){
+  var m=new T.Group(),P=new Merger(),D=new Merger(),L=new Merger(),X=new Merger(),G=new Merger();
+  var red="#c8321f",red2="#d93a2b",i;
+  D.box(.8,.09,.2,"#262626",.02,.2,0);D.box(.05,.05,.34,"#1f1f1f",.31,.13,0);D.box(.05,.05,.5,"#1f1f1f",-.2,.22,0);
+  P.box(.4,.2,.23,red,.24,.37,0);P.box(.34,.04,.2,red2,.25,.5,0,0,0,-.05);
+  D.box(.02,.17,.2,"#1c1c1c",.447,.37,0);
+  [.31,.345,.38,.415].forEach(function(y){X.box(.012,.012,.17,"#c8ccd0",.457,y,0);});
+  P.cyl(.025,.025,.004,12,"#f2c21b",.462,.46,0,0,0,Math.PI/2);
+  [-1,1].forEach(function(s){D.box(.2,.012,.004,"#111",.22,.33,s*.117);D.box(.2,.012,.004,"#111",.22,.37,s*.117);
+    L.sph(.032,"#fff4c8",.452,.44,s*.085,.6,1,1);
+    P.add(fenderGeo(.255,.16),tf(-.2,.225,s*.27),red);P.add(fenderGeo(.14,.08),tf(.31,.115,s*.19),red);});
+  D.box(.06,.1,.2,"#3a3a3a",.49,.22,0);
+  X.cyl(.015,.015,.26,8,"#2a2a2a",.33,.62,.085);X.cyl(.024,.019,.03,8,"#3a3a3a",.33,.765,.085);
+  D.box(.34,.02,.3,"#2b2b2b",-.13,.3,0);
+  [[1,1],[1,-1],[-1,1],[-1,-1]].forEach(function(p){D.box(.022,.31,.022,"#262626",-.13+p[0]*.16,.465,p[1]*.14);});
+  P.box(.4,.03,.34,"#eceff1",-.13,.63,0);
+  G.box(.004,.28,.27,"#fff",.03,.465,0);G.box(.004,.28,.27,"#fff",-.29,.465,0);
+  [-1,1].forEach(function(s){G.box(.31,.28,.004,"#fff",-.13,.465,s*.14);});
+  D.box(.1,.04,.11,"#1d1d1d",-.2,.34,0);D.box(.02,.14,.11,"#1d1d1d",-.255,.43,0);
+  D.cyl(.01,.01,.14,6,"#222",-.045,.4,0,0,0,.9);
+  D.add(new T.TorusGeometry(.05,.008,6,14),tf(-.02,.46,0,0,Math.PI/2,.5),"#222");
+  /* 자율주행 센서: 지붕 라이다 + 안테나 */
+  D.cyl(.035,.035,.05,12,"#2d2d2d",-.13,.675,0);L.cyl(.036,.036,.012,12,"#38bdf8",-.13,.69,0);
+  D.cyl(.004,.004,.18,4,"#222",-.28,.72,.13);L.sph(.01,"#4ade80",-.28,.81,.13);
+  D.box(.06,.04,.12,"#333",-.38,.2,0);
+  m.add(P.mesh(mPaint,true),D.mesh(mDark,true),X.mesh(mMetal,true),L.mesh(mLight,false),G.mesh(mGlass,false));
+  var wh=[];
+  [-1,1].forEach(function(s){
+    var r=wheel(.225,.06,.12,16,.12,"#e0b020");r.position.set(-.2,.225,s*.27);m.add(r);wh.push({g:r,R:.225});
+    var f=wheel(.115,.035,.07,12,.065,"#e0b020");f.position.set(.31,.115,s*.19);m.add(f);wh.push({g:f,R:.115});
+  });
+  /* 작업기 3종 */
+  var plow=new T.Group(),Q=new Merger();
+  Q.box(.04,.04,.5,"#4a4f55",-.45,.2,0);Q.box(.22,.02,.02,"#444",-.38,.22,.1);Q.box(.22,.02,.02,"#444",-.38,.22,-.1);
+  [-.18,0,.18].forEach(function(z){Q.box(.025,.16,.025,"#555",-.46,.12,z,0,0,-.25);Q.box(.15,.012,.07,"#b9c0c7",-.5,.04,z,0,.3,-.15);Q.cone(.025,.07,4,"#d0d6dc",-.58,.035,z,0,0,Math.PI/2);});
+  plow.add(Q.mesh(mMetal,true));
+  var seeder=new T.Group(),S=new Merger();
+  S.add(new T.CylinderGeometry(.17,.07,.2,4),tf(-.5,.42,0,0,Math.PI/4,0),"#e8b930");S.box(.26,.02,.26,"#555",-.5,.53,0,0,Math.PI/4,0);S.box(.04,.04,.46,"#444",-.45,.3,0);
+  [-.17,0,.17].forEach(function(z){S.cyl(.01,.01,.3,5,"#333",-.52,.16,z,0,0,.25);S.cyl(.045,.045,.01,12,"#999",-.56,.04,z,Math.PI/2);});
+  seeder.add(S.mesh(mPaint,true));
+  var harv=new T.Group(),H=new Merger();
+  H.box(.1,.1,.7,"#3a8a3e",-.5,.16,0);H.box(.2,.015,.7,"#888",-.56,.1,0);
+  [-1,1].forEach(function(s){H.box(.2,.2,.01,"#3a8a3e",-.55,.2,s*.35);});
+  for(i=0;i<14;i++)H.cone(.02,.07,3,"#ccd2d8",-.66,.1,-.33+i*.05,0,0,Math.PI/2);
+  harv.add(H.mesh(mPaint,true));
+  var RM=new Merger();RM.cyl(.015,.015,.72,8,"#444",0,0,0,Math.PI/2);
+  for(i=0;i<4;i++){var a=i*Math.PI/2;RM.box(.16,.012,.7,"#e8c547",Math.cos(a)*.08,Math.sin(a)*.08,0,0,0,a);}
+  var reel=RM.mesh(mDark,false);reel.position.set(-.5,.3,0);harv.add(reel);
+  [plow,seeder,harv].forEach(function(gp){gp.visible=false;m.add(gp);});
+  m.userData={wh:wh,imp:{plow:plow,seed:seeder,harvest:harv,reel:reel}};
+  scene.add(m);return m;
+}
+
+/* ================= 드론 (쿼드콥터: 짐벌 카메라, 약제 탱크/노즐, LED, 회전 프로펠러) ================= */
+var drone=new T.Group(),dModel=new T.Group(),props=[],ledBlink,dRing;
+(function(){
+  var P=new Merger(),D=new Merger(),X=new Merger(),Lc=new Merger(),Lb=new Merger();
+  P.sph(.13,"#eef1f4",0,0,0,1.05,.5,1.4);P.box(.16,.006,.03,"#2563c9",0,.066,.07);
+  D.sph(.09,"#1b1f24",0,.04,.03,1,.35,1.3);D.box(.13,.045,.2,"#23272d",0,-.065,.03);
+  [[-1,-1],[1,-1],[-1,1],[1,1]].forEach(function(c){
+    D.box(.3,.02,.04,"#2a2e34",c[0]*.11,0,c[1]*.11,0,Math.atan2(-c[1],c[0]),0);
+    D.cyl(.035,.035,.05,12,"#22262b",c[0]*.22,.025,c[1]*.22);X.cyl(.037,.037,.012,12,"#aab2bb",c[0]*.22,0,c[1]*.22);
+    D.cyl(.006,.006,.16,5,"#222",c[0]*.12,-.1,c[1]*.12,-c[1]*.25,0,c[0]*.25);
+    (c[1]<0?Lc:Lb).sph(.013,c[1]<0?"#33ff88":"#ff3b3b",c[0]*.255,.0,c[1]*.255);
+  });
+  [-1,1].forEach(function(s){D.cyl(.008,.008,.36,6,"#222",s*.17,-.19,0,Math.PI/2);});
+  D.sph(.04,"#16181b",0,-.06,-.14);D.cyl(.024,.024,.03,12,"#0c0d0e",0,-.06,-.175,Math.PI/2);Lc.sph(.014,"#4aa8ff",0,-.06,-.19);
+  P.cyl(.052,.052,.15,14,"#dfeadf",0,-.12,.04,Math.PI/2);P.cyl(.054,.054,.04,14,"#2f8a4a",0,-.12,.04,Math.PI/2);
+  D.cyl(.008,.008,.07,6,"#333",0,-.18,.04);X.cyl(.014,.006,.02,6,"#cfd4d8",0,-.225,.04);
+  dModel.add(P.mesh(mPaint,true),D.mesh(mDark,true),X.mesh(mMetal,true),Lc.mesh(new T.MeshBasicMaterial({vertexColors:true}),false));
+  ledBlink=Lb.mesh(new T.MeshBasicMaterial({vertexColors:true}),false);dModel.add(ledBlink);
+  var B=new Merger();B.box(.27,.004,.026,"#15171a",0,0,0);B.cyl(.014,.014,.014,8,"#8b9199",0,0,0);
+  var propG=B.geometry(),discG=new T.CircleGeometry(.14,20);discG.rotateX(-Math.PI/2);
+  var discM=new T.MeshBasicMaterial({color:0xffffff,transparent:true,opacity:.13,depthWrite:false,side:T.DoubleSide});
+  [[-1,-1],[1,-1],[-1,1],[1,1]].forEach(function(c){
+    var pg=new T.Group();pg.position.set(c[0]*.22,.062,c[1]*.22);
+    pg.add(new T.Mesh(propG,mDark),new T.Mesh(discG,discM));dModel.add(pg);props.push({g:pg,dir:c[0]*c[1]>0?1:-1});
+  });
+  drone.add(dModel);drone.scale.setScalar(1.25);
+  dRing=new T.Mesh(new T.TorusGeometry(.85,.02,6,48),new T.MeshBasicMaterial({color:0x7fe3ff,transparent:true,opacity:.55,fog:false}));
+  dRing.rotation.x=Math.PI/2;dRing.position.y=-.88;drone.add(dRing);
+  scene.add(drone);
+})();
+
+/* ================= 파티클 (먼지·연기·약제 안개·치유 반짝임) ================= */
+var pScale={value:1},pTan={value:1};
+function Particles(n,additive){
+  this.n=n;this.i=0;
+  this.pos=new Float32Array(n*3);this.col=new Float32Array(n*3);this.size=new Float32Array(n);this.alpha=new Float32Array(n);
+  this.vel=new Float32Array(n*3);this.life=new Float32Array(n);this.max=new Float32Array(n);this.base=new Float32Array(n);this.gr=new Float32Array(n);this.a0=new Float32Array(n);
+  var geo=new T.BufferGeometry();
+  geo.setAttribute("position",new T.BufferAttribute(this.pos,3));geo.setAttribute("aColor",new T.BufferAttribute(this.col,3));
+  geo.setAttribute("aSize",new T.BufferAttribute(this.size,1));geo.setAttribute("aAlpha",new T.BufferAttribute(this.alpha,1));
+  this.geo=geo;
+  this.mesh=new T.Points(geo,new T.ShaderMaterial({transparent:true,depthWrite:false,blending:additive?T.AdditiveBlending:T.NormalBlending,
+    uniforms:{uScale:pScale,uTan:pTan},
+    vertexShader:"attribute float aSize;attribute float aAlpha;attribute vec3 aColor;varying float vA;varying vec3 vC;uniform float uScale;uniform float uTan;void main(){vA=aAlpha;vC=aColor;vec4 mv=modelViewMatrix*vec4(position,1.0);gl_Position=projectionMatrix*mv;gl_PointSize=aSize*uScale/(max(-mv.z,0.1)*uTan);}",
+    fragmentShader:"varying float vA;varying vec3 vC;void main(){float d=length(gl_PointCoord-vec2(0.5));float a=smoothstep(0.5,0.05,d)*vA;if(a<0.01)discard;gl_FragColor=vec4(vC,a);}"}));
+  this.mesh.frustumCulled=false;scene.add(this.mesh);
+}
+Particles.prototype.emit=function(x,y,z,vx,vy,vz,life,size,c,grow,alpha){
+  var i=this.i,j=i*3;this.i=(i+1)%this.n;
+  this.pos[j]=x;this.pos[j+1]=y;this.pos[j+2]=z;this.vel[j]=vx;this.vel[j+1]=vy;this.vel[j+2]=vz;
+  this.life[i]=this.max[i]=life;this.base[i]=size;this.gr[i]=grow;this.a0[i]=alpha;this.col[j]=c[0];this.col[j+1]=c[1];this.col[j+2]=c[2];
+  this.size[i]=size;this.alpha[i]=alpha;
+};
+Particles.prototype.update=function(dt,g,drag){
+  for(var i=0;i<this.n;i++){
+    if(this.life[i]<=0)continue;
+    this.life[i]-=dt;
+    if(this.life[i]<=0){this.size[i]=0;this.alpha[i]=0;continue;}
+    var j=i*3,k=this.life[i]/this.max[i],dg=1-Math.min(1,drag*dt);
+    this.vel[j]*=dg;this.vel[j+1]=this.vel[j+1]*dg+g*dt;this.vel[j+2]*=dg;
+    this.pos[j]+=this.vel[j]*dt;this.pos[j+1]+=this.vel[j+1]*dt;this.pos[j+2]+=this.vel[j+2]*dt;
+    this.alpha[i]=this.a0[i]*k;this.size[i]=this.base[i]*(1+this.gr[i]*(1-k));
+  }
+  var a=this.geo.attributes;a.position.needsUpdate=a.aSize.needsUpdate=a.aAlpha.needsUpdate=a.aColor.needsUpdate=true;
+};
+var dust=new Particles(320,false),mist=new Particles(260,true),spark=new Particles(160,true);
+var CDUST=[.66,.53,.38],CSMOKE=[.55,.55,.57],CSPORE=[.48,.5,.2],CMIST=[.62,.9,1],CGREEN=[.5,1,.55];
+
+/* ================= 게임 상태 ================= */
+var money,rows,cells,tractors=[],job=null,stock,seeds,mission,keys={},last=0,fpv=false,yaw=0,lean=0,spin=0,heal=null,dtG=0.016;
+function say(t){$("msg").textContent=t;}
+function park(k){return {m:buildTractor(),x:-5.5,z:k-2.5,path:[],dust:0,smoke:0};}
+function reset(){
+  tractors.forEach(function(t){scene.remove(t.m);});
+  truck=null;bots.forEach(function(b,i){b.x=5.5;b.z=i*2-2;b.path=[];});
+  money=450;rows=3;job=null;heal=null;stock=[0,0,0];seeds=[0,0,0];mission={total:0,fixed:0,paid:false};cells=[];
+  for(var i=0;i<60;i++)cells.push({s:0,g:0,crop:0,bug:false,found:false,sick:0,x:i%10-4.5,z:Math.floor(i/10)-2.5});
+  tractors=[park(0)];drone.position.set(0,fpv?0.75:1.1,0);ui();
+}
+function open(){return cells.slice(0,rows*10);}
+function count(s){return open().filter(function(c){return c.s===s;}).length;}
+function rowOf(c){return Math.round(c.z+2.5);}
+function afford(){
+  var s=CROPS.map(function(c){return c.n+" 씨앗 "+Math.floor(money/c.cost)+"개";}).join(", ");
+  var e=Math.max(0,Math.min(6-rows,Math.floor((money-150)/1500)));
+  var t=Math.max(0,Math.min(3-tractors.length,Math.floor((money-150)/1000)));
+  return "지금 자금으로 살 수 있는 것(각각 따로 살 때): "+s+" / 농지 확장 "+e+"번 / 트랙터 "+t+"대";
+}
+function ui(){
+  var ci=Number($("crop").value)||0,busy=!!job||!!heal;
+  $("stat").textContent="자금 "+money+"원 | 농지 "+rows*10+"칸 | 트랙터 "+tractors.length+"대";
+  $("stock").textContent="창고: "+CROPS.map(function(c,i){return c.n+" "+stock[i]+"개";}).join(", ");
+  $("seeds").textContent="씨앗: "+CROPS.map(function(c,i){return c.n+" "+seeds[i]+"개";}).join(", ")+" | 밭갈기 된 빈 칸 "+count(1)+"칸";
+  $("afford").textContent=afford();
+  $("seed").textContent="③ 파종 (씨앗 "+seeds[ci]+"개)";
+  var ok={robot:!busy&&count(3)>0,plow:!busy&&count(0)>0,
+    buyseed:!busy&&money>=CROPS[ci].cost,
+    seed:!busy&&count(1)>0&&seeds[ci]>0,
+    harvest:!busy&&count(3)>0,
+    sell:stock.some(function(n){return n>0;})};
+  var next=ok.sell?"sell":ok.harvest?"harvest":ok.seed?"seed":(count(1)>0&&ok.buyseed)?"buyseed":ok.plow?"plow":"";
+  Object.keys(ok).forEach(function(k){$(k).disabled=!ok[k];$(k).className=k===next?"next":"";});
+  $("expand").disabled=busy||rows>=6;$("buy").disabled=busy||tractors.length>=3;
+}
+function setImp(type){
+  tractors.forEach(function(t){var im=t.m.userData.imp;["plow","seed","harvest"].forEach(function(k){im[k].visible=(k===type);});});
+}
+function start(type,mix){
+  var crop=Number($("crop").value);
+  var from={plow:0,seed:1,harvest:3}[type];
+  var targets=open().filter(function(c){return c.s===from;});
+  if(type==="seed")targets=mix||targets.slice(0,seeds[crop]);
+  if(!targets.length){say(type==="seed"?"심을 씨앗이 없습니다. 먼저 ‘씨앗 구매’를 하세요.":"작업할 칸이 없습니다.");return;}
+  if(type==="seed"&&count(2)+count(3)===0)mission={total:0,fixed:0,paid:false};
+  job={type:type,from:from,done:0,crop:crop,planted:[],mix:!!mix};
+  tractors.forEach(function(t,k){
+    t.path=[];var px=t.x;
+    for(var r=k;r<rows;r+=tractors.length){
+      var line=targets.filter(function(c){return rowOf(c)===r;});
+      if(!line.length)continue;
+      if(Math.abs(px-line[0].x)>Math.abs(px-line[line.length-1].x))line.reverse();
+      px=line[line.length-1].x;
+      t.path=t.path.concat(line);
+    }
+  });
+  setImp(type);
+  say(type==="plow"?"트랙터가 밭갈기 할 칸으로 이동합니다.":type==="seed"?"트랙터가 씨앗 "+targets.length+"개를 심으러 이동합니다.":"트랙터가 다 자란 "+targets.length+"칸만 수확하러 이동합니다.");ui();
+}
+function work(c){
+  if(c.s!==job.from)return;
+  if(job.type==="plow")c.s=1;
+  else if(job.type==="seed"){
+    var k=job.mix?c.next:job.crop;
+    if(seeds[k]<1)return;
+    seeds[k]--;c.s=2;c.g=0;c.crop=k;c.sick=0;job.planted.push(c);
+  }else{
+    var n=c.bug?1:4;stock[c.crop]+=n;job.done+=n-1;c.s=0;c.bug=c.found=false;c.sick=0;
+  }
+  job.done++;ui();
+}
+function finish(){
+  var t=job.type,n=job.done,ci=job.crop;
+  if(t==="plow"){
+    $("qty").value=Math.max(1,Math.min(60,count(1)-seeds[ci]));
+    say("밭갈기 완료("+n+"칸). 작물을 고르고 ‘씨앗 구매’로 씨앗을 산 뒤 ‘파종’을 누르세요. (수량을 빈 칸 수에 맞춰 두었어요)");
+  }
+  if(t==="harvest"||t==="robot")say("수확 완료! "+n+"개가 창고에 들어왔습니다. ‘판매’를 누르세요.");
+  if(t==="seed"){
+    var list=job.planted.slice(),bugs=list.length?Math.max(1,Math.round(list.length/8)):0;
+    for(var i=0;i<bugs;i++){var bc=list.splice(Math.floor(Math.random()*list.length),1)[0];bc.bug=true;bc.sick=1;}
+    mission.total+=bugs;mission.paid=false;
+    say(job.planted.length?"파종 완료("+job.planted.length+"칸"+(job.mix?"":", 남은 씨앗 "+seeds[ci]+"개")+"). 임무: 드론으로 이상 구역 "+bugs+"곳을 찾아 치료하세요. ‘1인칭 시점’으로 가까이 보면 시든 잎과 벌레가 보여요. 치료하지 않은 칸은 수확량이 1/4입니다.":"심은 칸이 없습니다.");
+  }
+  job=null;setImp("");ui();
+}
+function under(){
+  return open().filter(function(c){return Math.hypot(c.x-drone.position.x,c.z-drone.position.z)<0.7&&c.bug&&c.found;})[0];
+}
+/* 치료: 드론이 제자리에서 약제를 뿌리고, 병든 잎이 서서히 되살아난다 */
+function treat(){
+  if(heal)return;
+  var c=under();
+  if(!c){say("빨간 표시가 있는 칸 위에서 치료하세요.");return;}
+  heal={c:c,t:0,acc:0};say("🧪 치료제를 살포하는 중… 드론이 제자리에서 멈춥니다.");ui();
+}
+function finishHeal(){
+  var c=heal.c;c.bug=c.found=false;c.sick=0;mission.fixed++;
+  for(var i=0;i<45;i++)spark.emit(c.x+rnd(-.35,.35),.05+rnd(0,.1),c.z+rnd(-.35,.35),rnd(-.2,.2),rnd(.3,.8),rnd(-.2,.2),rnd(.8,1.5),.05,CGREEN,.3,.95);
+  heal=null;
+  if(mission.fixed>=mission.total&&!mission.paid){mission.paid=true;money+=50;say("임무 성공! 모든 이상 구역을 치료해 보너스 50원을 받았습니다.");}
+  else say("치료 완료! 작물이 되살아났어요. ("+mission.fixed+"/"+mission.total+")");
+  ui();
+}
+function hudText(){
+  var d=drone.position,gx=Math.round(d.x+4.5),gz=Math.round(d.z+2.5);
+  if(heal)return "🧪 치료제 살포 중 "+Math.round(Math.min(1,heal.t/1.8)*100)+"%";
+  if(gz<0||gz>=rows||gx<0||gx>9)return "농지 밖";
+  var c=cells[gz*10+gx];
+  var st=c.s===0?"빈 땅":c.s===1?"밭갈기 완료(빈 이랑)":c.s===2?CROPS[c.crop].n+" 자라는 중 "+Math.round(c.g*100)+"%":CROPS[c.crop].n+" 수확 가능";
+  return (gx+1)+"열 "+(gz+1)+"행 · "+st+(under()?"  ⚠ 병해 발견! 스페이스로 치료":"");
+}
+var LBL={ArrowLeft:["◀ 왼쪽","◀ 좌회전"],ArrowUp:["▲ 위","▲ 전진"],ArrowDown:["▼ 아래","▼ 후진"],ArrowRight:["▶ 오른쪽","▶ 우회전"]};
+function setFpv(on){
+  fpv=on;drone.visible=!on;
+  cam.fov=on?70:40;cam.updateProjectionMatrix();
+  $("hud").style.display=on?"block":"none";
+  $("fpv").textContent=on?"🛰 전체 시점으로":"👁 드론 1인칭 시점";
+  document.querySelectorAll("[data-k]").forEach(function(b){b.textContent=LBL[b.getAttribute("data-k")][on?1:0];});
+  $("ctl").textContent=on?"1인칭: ▲▼ 앞뒤 이동, ◀▶ 회전. 낮게 날며 작물을 자세히 살펴보세요. 노랗게 시들고 검은 반점이 생긴 잎, 벌레가 있는 곳이 병해 구역입니다.":"전체 시점: 방향키로 드론 이동, 스페이스로 치료.";
+}
+function update(dt){
+  var d=drone.position,hover=!!heal,sp=(fpv?2.2:3.5)*dt,moving=false,f=0;
+  if(fpv){
+    if(keys.ArrowLeft)yaw-=1.8*dt;
+    if(keys.ArrowRight)yaw+=1.8*dt;
+    f=(keys.ArrowUp?1:0)-(keys.ArrowDown?1:0);
+    if(!hover&&f){d.x+=Math.sin(yaw)*sp*f;d.z-=Math.cos(yaw)*sp*f;moving=true;}
+  }else{
+    var dx=(keys.ArrowRight?1:0)-(keys.ArrowLeft?1:0),dz=(keys.ArrowDown?1:0)-(keys.ArrowUp?1:0);
+    if(!hover&&(dx||dz)){var ln=Math.hypot(dx,dz);d.x+=dx/ln*sp;d.z+=dz/ln*sp;moving=true;yaw+=wrap(Math.atan2(dx,-dz)-yaw)*Math.min(1,dt*8);}
+  }
+  d.x=Math.max(-5,Math.min(5,d.x));d.z=Math.max(-3,Math.min(3,d.z));
+  d.y+=((fpv?0.75:1.1)-d.y)*Math.min(1,dt*6);
+  var lt=hover?0:fpv?f*0.22:moving?0.22:0;lean+=(lt-lean)*Math.min(1,dt*6);
+  spin+=dt*(45+(moving?25:0)+(hover?10:0));
+  var ripened=false,near=Infinity;
+  open().forEach(function(c,i){
+    if(c.s===2){c.g=Math.min(1,c.g+dt/CROPS[c.crop].time);if(c.g===1){c.s=3;ripened=true;}}
+    if(c.bug&&!c.found){
+      var dist=Math.hypot(c.x-d.x,c.z-d.z);
+      if(dist<0.9)c.found=true;else near=Math.min(near,dist);
+    }
+    if(fpv&&tiles[i].sv>.3&&Math.random()<dt*4)
+      dust.emit(c.x+rnd(-.35,.35),.15+rnd(0,.2),c.z+rnd(-.35,.35),rnd(-.03,.03),rnd(.04,.1),rnd(-.03,.03),rnd(1.5,2.5),.03,CSPORE,.5,.4);
+  });
+  if(ripened){ui();if(!job)say("다 자란 작물이 있습니다. 이상 구역을 확인한 뒤 ‘수확’을 누르세요.");}
+  var g=count(2)?"자라는 중 "+count(2)+"칸 | ":"";
+  var radar=g+"치료 "+mission.fixed+"/"+mission.total+" | 탐지 신호: "+(near===Infinity?"없음":near<2?"강함":near<4?"보통":"약함");
+  if($("radar").textContent!==radar)$("radar").textContent=radar;
+  if(heal){
+    heal.t+=dt;var p=Math.min(1,heal.t/1.8),c=heal.c;
+    c.sick=1-p*p*(3-2*p);
+    heal.acc+=dt*120;
+    var fx=Math.sin(yaw),fz=-Math.cos(yaw),nx=d.x-fx*.05,ny=d.y-.28,nz=d.z-fz*.05;
+    while(heal.acc>=1){heal.acc--;
+      mist.emit(nx,ny,nz,(c.x-nx)*.9+rnd(-.12,.12),-1.1+rnd(-.2,.2),(c.z-nz)*.9+rnd(-.12,.12),rnd(.5,.75),.05,CMIST,1.6,.55);
+      if(Math.random()<.35)spark.emit(c.x+rnd(-.3,.3),.05,c.z+rnd(-.3,.3),rnd(-.05,.05),rnd(.25,.5),rnd(-.05,.05),rnd(.8,1.3),.045,CGREEN,.2,.9);
+    }
+    $("hudbar").firstChild.style.width=p*100+"%";
+    if(p>=1)finishHeal();
+  }
+  if(fpv){
+    var h=hudText();if($("hudt").textContent!==h)$("hudt").textContent=h;
+    var r="DRONE CAM · 고도 "+d.y.toFixed(1)+"m";if($("hudr").textContent!==r)$("hudr").textContent=r;
+    $("hud").className=heal?"heal":"";
+  }
+  if(job&&job.type==="robot"){
+    var busyBot=false;
+    bots.forEach(function(b){
+      var c=b.path[0];if(!c)return;
+      busyBot=true;
+      var dx=c.x-b.x,dz=c.z-b.z,l=Math.hypot(dx,dz),st=4*dt;
+      if(l>st){b.x+=dx/l*st;b.z+=dz/l*st;b.m.rotation.y=Math.atan2(-dz,dx);}
+      else{b.x=c.x;b.z=c.z;work(c);b.path.shift();}
+    });
+    if(!busyBot)finish();
+  }
+  if(job&&job.type!=="robot"){
+    var moving2=false;
+    tractors.forEach(function(t){
+      var c=t.path[0];if(!c)return;
+      moving2=true;
+      var dx=c.x-t.x,dz=c.z-t.z,dist=Math.hypot(dx,dz),step=5*dt,mv=Math.min(dist,step);
+      if(dist>0.01)t.m.rotation.y=Math.atan2(-dz,dx);
+      if(dist>step){t.x+=dx/dist*step;t.z+=dz/dist*step;}
+      else{t.x=c.x;t.z=c.z;work(c);t.path.shift();}
+      var ud=t.m.userData,ry=t.m.rotation.y,cs=Math.cos(ry),sn=Math.sin(ry);
+      ud.wh.forEach(function(w){w.g.rotation.z-=mv/w.R;});
+      if(job&&job.type==="harvest")ud.imp.reel.rotation.z-=dt*6;
+      t.dust+=dt;t.smoke+=dt;
+      if(t.dust>.05){t.dust=0;
+        [-.27,.27].forEach(function(lz){var wx=t.x-.2*cs+lz*sn,wz=t.z+.2*sn+lz*cs;
+          dust.emit(wx,.05,wz,rnd(-.1,.1),rnd(.1,.25),rnd(-.1,.1),rnd(.5,.9),.07,CDUST,2.2,job&&job.type==="plow"?.5:.3);});}
+      if(t.smoke>.12){t.smoke=0;var ex=t.x+.33*cs+.085*sn,ez=t.z-.33*sn+.085*cs;
+        dust.emit(ex,.78,ez,rnd(-.02,.05),rnd(.12,.2),rnd(-.03,.03),rnd(.8,1.2),.035,CSMOKE,2.5,.3);}
+    });
+    if(!moving2)finish();
+  }
+  dust.update(dt,.05,.6);mist.update(dt,-.8,.4);spark.update(dt,.05,.8);
+  clouds.forEach(function(m){m.position.x+=dt*.5;if(m.position.x>100)m.position.x=-100;});
+}
+function draw(t){
+  var w=cv.clientWidth,h=cv.clientHeight,pr=renderer.getPixelRatio();
+  if(cv.width!==Math.floor(w*pr)||cv.height!==Math.floor(h*pr)){renderer.setSize(w,h,false);cam.aspect=w/h;cam.updateProjectionMatrix();}
+  pScale.value=renderer.domElement.height*0.5;pTan.value=Math.tan(cam.fov*Math.PI/360);
+  var dp=drone.position;
+  cells.forEach(function(c,i){
+    var v=tiles[i],o=i<rows*10;
+    var look=fpv&&o&&c.s>=2&&Math.hypot(c.x-dp.x,c.z-dp.z)<3.2;
+    v.ground.material=!o?mTileClosed:c.s===0?mTileGrass:c.s===1?mTileDry:mTileWet;
+    v.ridges.visible=o&&c.s>=1;
+    var grown=c.s>=2;
+    v.plants.visible=grown;v.fruits.visible=c.s===3;
+    if(grown){
+      if(v.crop!==c.crop){v.crop=c.crop;v.plants.geometry=plantGeo[c.crop];v.fruits.geometry=fruitGeo[c.crop];}
+      var k=0.3+c.g*0.7,tv=c.bug&&(look||c.found)?c.sick:0;
+      v.sv+=(tv-v.sv)*Math.min(1,dtG*8);if(Math.abs(tv-v.sv)<.003)v.sv=tv;
+      v.pm.userData.u.value=v.sv;
+      var sw=Math.sin(t/700+i*.9)*0.035*(1-v.sv);
+      v.plants.scale.setScalar(k);v.plants.rotation.set(sw*.6,0,sw);
+      v.fruits.scale.setScalar(k);v.fruits.rotation.set(sw*.6,0,sw);
+    }else v.sv=0;
+    v.mold.visible=v.sv>.02;if(v.mold.visible)v.mold.scale.setScalar(.35+v.sv*.75);
+    v.bug.visible=v.sv>.25;
+    if(v.bug.visible){v.bug.scale.setScalar(Math.min(1,v.sv*1.3));v.bug.rotation.y=Math.sin(t/900+i)*.5;v.bug.position.y=.015*Math.sin(t/110+i);}
+    v.warn.visible=c.bug&&c.found;
+    if(v.warn.visible){v.wo.rotation.y=t/300;v.wo.position.y=(fpv?0.5:0.8)+Math.sin(t/200)*.03;v.wr.scale.setScalar(1+.15*Math.sin(t/250));}
+  });
+  tractors.forEach(function(r){r.m.position.set(r.x,0,r.z);});
+  bots.forEach(function(b){b.m.position.set(b.x,0,b.z);});
+  drone.rotation.y=-yaw;dModel.rotation.x=-lean;dModel.position.y=Math.sin(t/260)*.015;
+  props.forEach(function(p){p.g.rotation.y=p.dir*spin;});
+  ledBlink.visible=(t%900)<450;
+  if(fpv){
+    var bob=Math.sin(t/260)*.012;
+    cam.position.set(dp.x,dp.y+bob,dp.z);
+    cam.lookAt(dp.x+Math.sin(yaw)*2,dp.y-.9-lean*2.5+bob,dp.z-Math.cos(yaw)*2);
+  }else{
+    cam.position.set(0,9.5,8.5);cam.lookAt(0,0,0.2);
+  }
+  renderer.render(scene,cam);
+}
+function loop(t){
+  var dt=Math.min((t-last)/1000||0,0.05);last=t;dtG=dt;
+  update(dt);draw(t);requestAnimationFrame(loop);
+}
+["plow","seed","harvest"].forEach(function(k){$(k).onclick=function(){start(k);};});
+$("crop").onchange=ui;
+$("buyseed").onclick=function(){
+  var i=Number($("crop").value),c=CROPS[i],q=Number($("qty").value);
+  if(!Number.isInteger(q)||q<1||q>60){say("씨앗 수량은 1~60 사이의 정수로 입력하세요.");return;}
+  var cost=q*c.cost;
+  if(money<cost){say("자금이 부족합니다. "+c.n+" 씨앗은 지금 최대 "+Math.floor(money/c.cost)+"개까지 살 수 있어요.");return;}
+  money-=cost;seeds[i]+=q;
+  say(c.n+" 씨앗 "+q+"개 구매: -"+cost+"원. ‘파종’을 누르면 가진 씨앗("+seeds[i]+"개)만큼만 심어요.");ui();
+};
+$("sell").onclick=function(){
+  var sum=0,list=[];
+  stock.forEach(function(n,i){if(n){sum+=n*price(i);list.push(CROPS[i].n+" "+n+"개");}});
+  money+=sum;stock=[0,0,0];say(list.join(", ")+" 판매: +"+sum+"원 (자금 "+money+"원). "+afford());ui();
+};
+function pay(price,apply,text){
+  if(money<price+150){say("씨앗값 150원을 남겨야 해서 "+(price+150)+"원이 필요합니다.");return;}
+  money-=price;apply();say(text);ui();
+}
+$("expand").onclick=function(){pay(1500,function(){rows++;},"농지가 10칸 늘었습니다. 새 땅을 밭갈기 하세요.");};
+$("buy").onclick=function(){pay(1000,function(){tractors.push(park(tractors.length));},"트랙터가 늘었습니다. 줄을 나눠 더 빨리 작업합니다.");};
+$("reset").onclick=function(){reset();say("처음부터 시작합니다. ‘밭갈기’를 누르세요.");};
+/* ---- 통합 관제센터 ---- */
+var market=[1,1,1],order,truck=null,tick=0;
+function price(i){return Math.max(1,Math.round(CROPS[i].price*market[i]));}
+function newOrder(){var i=Math.floor(Math.random()*3);order={i:i,q:8+4*Math.floor(Math.random()*5)};}
+var bots=[0,1].map(function(i){
+  var m=new T.Group();
+  function part(w,h,d,color,x,y){var p=new T.Mesh(new T.BoxGeometry(w,h,d),new T.MeshLambertMaterial({color:color}));p.position.set(x,y,0);m.add(p);}
+  part(.36,.14,.4,"#333333",0,.1);part(.24,.3,.26,"#f2f2f2",0,.34);part(.16,.14,.16,"#3bb3e0",0,.58);part(.34,.05,.05,"#f0a020",.2,.4);
+  scene.add(m);return {m:m,x:5.5,z:i*2-2,path:[]};
+});
+$("robot").onclick=function(){
+  var list=open().filter(function(c){return c.s===3;});
+  if(job||heal||!list.length)return;
+  job={type:"robot",from:3,done:0,crop:Number($("crop").value),planted:[]};
+  list.sort(function(a,b){return a.z-b.z||a.x-b.x;});
+  var half=Math.ceil(list.length/2);
+  bots[0].path=list.slice(0,half);bots[1].path=list.slice(half);
+  setImp("");say("수확 로봇 2대가 다 자란 "+list.length+"칸으로 이동합니다.");ui();
+};
+$("ship").onclick=function(){
+  var o=order;
+  if(truck||stock[o.i]<o.q)return;
+  stock[o.i]-=o.q;truck={t:0,pay:Math.round(o.q*price(o.i)*1.3),name:CROPS[o.i].n+" "+o.q+"개"};
+  say(truck.name+" 배송을 출발했습니다.");ui();control();
+};
+function control(){
+  var g=$("sat").getContext("2d");
+  cells.forEach(function(c,i){
+    g.fillStyle=i>=rows*10?"#77807a":c.bug&&c.found?"#e02020":c.s===0?"#a9c47a":c.s===1?"#8a6242":c.s===2?"#3f9b48":CROPS[c.crop].color;
+    g.fillRect(i%10*40+1,Math.floor(i/10)*40+1,38,38);
+  });
+  function dot(x,z,color){g.fillStyle=color;g.beginPath();g.arc(Math.max(6,Math.min(394,(x+5)*40)),(z+3)*40,6,0,7);g.fill();}
+  tractors.concat(bots).forEach(function(v){dot(v.x,v.z,"#fff");});
+  dot(drone.position.x,drone.position.z,"#1f5fe0");
+  $("satinfo").textContent=CROPS.map(function(x,i){return x.n+" "+open().filter(function(c){return c.s>=2&&c.crop===i;}).length+"칸";}).join(" · ")+" | 밭 "+count(1)+"칸 · 생육 "+count(2)+"칸 · 수확 대기 "+count(3)+"칸 · 작업: "+(job?{plow:"밭갈기",seed:"파종",harvest:"트랙터 수확",robot:"로봇 수확"}[job.type]:"대기");
+  $("market").textContent="현재 시세(1개): "+CROPS.map(function(c,i){return c.n+" "+price(i)+"원"+(price(i)>c.price?" ▲":price(i)<c.price?" ▼":"");}).join(", ");
+  $("order").textContent="마트 주문: "+CROPS[order.i].n+" "+order.q+"개 (시세의 1.3배) · 창고 "+stock[order.i]+"개";
+  $("ship").disabled=!!truck||stock[order.i]<order.q;
+  var need=order.q-stock[order.i],p=price(order.i),base=CROPS[order.i].price;
+  $("ship").className=$("ship").disabled?"":"next";
+  $("guide").textContent=truck?"🚚 배송 중입니다. 도착하면 다음 주문을 납품할 수 있어요."
+    :need>0?"⏳ "+CROPS[order.i].n+" "+need+"개가 더 필요합니다. (건강한 칸 "+Math.ceil(need/4)+"칸 분량)"
+    :(p>base?"✅ 지금이 적기! 시세 ▲":p<base?"✅ 납품 가능. 시세 ▼이니 기다리면 더 받을 수도 있어요.":"✅ 납품 가능. 기본 시세입니다.")+" 예상 대금 "+Math.round(order.q*p*1.3)+"원";
+}
+newOrder();
+setInterval(function(){
+  if(++tick%40===0)market=market.map(function(){return .75+Math.random()*.6;});
+  if(truck){
+    truck.t+=.5;$("truck").value=truck.t/8;
+    if(truck.t>=8){money+=truck.pay;say(truck.name+" 배송 완료: +"+truck.pay+"원");truck=null;newOrder();ui();}
+  }else $("truck").value=0;
+  control();
+},500);
+$("mix").onclick=function(){
+  if(job||heal)return say("지금 작업이 끝난 뒤에 파종하세요.");
+  var r=[0,1,2].map(function(i){return Number($("r"+i).value);}),sum=r[0]+r[1]+r[2];
+  if(r.some(function(v){return !(v>=0&&v<=100);})||!(sum>0&&sum<=100))return say("비율은 0 이상이고 합계가 1~100이 되게 입력하세요.");
+  var empty=open().filter(function(c){return c.s===1;});
+  if(!empty.length)return say("빈 이랑이 없습니다. 먼저 ‘밭갈기’를 하세요.");
+  var total=Math.round(empty.length*sum/100),exact=r.map(function(v){return empty.length*v/100;}),num=exact.map(Math.floor);
+  [0,1,2].sort(function(a,b){return (exact[b]-num[b])-(exact[a]-num[a]);}).forEach(function(i){
+    if(r[i]>0&&num[0]+num[1]+num[2]<total)num[i]++;
+  });
+  var buy=num.map(function(n,i){return Math.max(0,n-seeds[i]);});
+  var cost=buy.reduce(function(a,n,i){return a+n*CROPS[i].cost;},0);
+  if(money<cost)return say("씨앗값 "+cost+"원이 필요한데 자금은 "+money+"원입니다. 딸기 비율을 낮추거나 합계를 줄여 보세요.");
+  var plan=[];
+  num.forEach(function(n,i){
+    for(var k=0;k<n;k++){var c=empty[plan.length];c.next=i;plan.push(c);}
+  });
+  if(!plan.length)return say("심을 칸이 없습니다. 비율을 높여 주세요.");
+  money-=cost;buy.forEach(function(n,i){seeds[i]+=n;});
+  start("seed",plan);
+  say(CROPS.map(function(c,i){return c.n+" "+num[i]+"칸";}).join(", ")+" 파종을 시작합니다. 씨앗 구매: -"+cost+"원");
+};
+$("treat").onclick=treat;
+$("fpv").onclick=function(){setFpv(!fpv);say(fpv?"드론 1인칭 시점입니다. 낮게 날며 작물 사이의 벌레와 시든 잎을 찾아보세요.":"전체 시점으로 돌아왔습니다.");};
+CROPS.forEach(function(c,i){var o=document.createElement("option");o.value=i;o.textContent=c.n;$("ccrop").appendChild(o);});
+$("calc").onclick=function(){
+  var n=Number($("n").value),pick=Number($("ccrop").value);
+  if(!Number.isInteger(n)||n<1||n>10000){$("out").textContent="칸 수는 1~10000 사이의 정수로 입력하세요.";return;}
+  var c=CROPS[pick],q=n*4,cost=n*c.cost,sales=q*price(pick);
+  var h="<p><b>"+c.n+" "+n+"칸</b>: 수확량 "+q+"개, 씨앗값 "+cost+"원, 판매액 "+sales+"원, 순이익 "+(sales-cost)+"원</p><table cellpadding='4'><tr><th>작물</th><th>수확량</th><th>순이익</th></tr>";
+  CROPS.forEach(function(x,i){h+="<tr><td>"+x.n+"</td><td>"+q+"개</td><td>"+(q*price(i)-n*x.cost)+"원</td></tr>";});
+  $("out").innerHTML=h+"</table><small>모든 칸이 건강하고 현재 시세로 판매할 때의 값입니다.</small>";
+};
+window.addEventListener("keydown",function(e){
+  if(e.target.tagName==="SELECT"||e.target.tagName==="INPUT")return;
+  if(e.code.indexOf("Arrow")===0){e.preventDefault();keys[e.code]=true;}
+  if(e.code==="Space"){e.preventDefault();if(!e.repeat)treat();}
+});
+window.addEventListener("keyup",function(e){keys[e.code]=false;if(e.code==="Space")e.preventDefault();});
+window.addEventListener("blur",function(){keys={};});
+document.querySelectorAll("[data-k]").forEach(function(b){
+  var k=b.getAttribute("data-k");
+  b.onpointerdown=function(){keys[k]=true;};
+  b.onpointerup=b.onpointerleave=b.onpointercancel=function(){keys[k]=false;};
+});
+grass.visible=false;sun.castShadow=false;setFpv(false);
+reset();requestAnimationFrame(loop);
+})();
+</script>
